@@ -241,6 +241,9 @@
 			"title": "RFID-Zuweisungen",
 			"saveButton": "Zuweisung speichern",
 			"idNumber": "RFID-Chip-Nummer (12-stellig) oder <a href=\"https://forum.espuino.de/t/virtual-rfid-cards\" target=\"_blank\">virtuell</a>",
+			"matrix": {
+				"title": "Button-Matrix: Taste anklicken, um deren virtuelle RFID-Nummer zu übernehmen"
+			},
 			"music": "Musik",
 			"modification": "Modifikation",
 			"fileurl": {

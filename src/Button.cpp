@@ -198,7 +198,7 @@ void Button_Cyclic() {
 
 	unsigned long currentTimestamp = millis();
 
-#ifdef PORT_EXPANDER_ENABLE
+#if defined(PORT_EXPANDER_ENABLE) || defined(BUTTON_MATRIX_ENABLE)
 	Port_Cyclic();
 #endif
 

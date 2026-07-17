@@ -241,6 +241,9 @@
 			"title": "Affectations RFID",
 			"saveButton": "Enregistrer l'affectation",
 			"idNumber": "Numéro RFID (12 chiffres) ou <a href=\"https://forum.espuino.de/t/virtual-rfid-cards\" target=\"_blank\">virtuelle</a>",
+			"matrix": {
+				"title": "Matrice de boutons : cliquer sur un bouton pour reprendre son numéro RFID virtuel"
+			},
 			"music": "Musique",
 			"modification": "Modification",
 			"fileurl": {

@@ -84,6 +84,36 @@
 		constexpr uint8_t expanderI2cAddress = 0x20;  // I2C-address of PCA9555 (0x20 is true if PCA's pins A0+A1+A2 are pulled to GND)
 	#endif
 
+	//############# Button-matrix-configuration ######################
+	// Optional: a second PCA9555 with up to 16 directly attached buttons (no matrix-scanning; every button
+	// is wired to its own channel against GND). Buttons are arranged logically as a matrix of up to 4x4 and
+	// every press triggers a virtual RFID-card named after its x/y-coordinate (id-scheme: 90010000XXYY).
+	// Playback per button is assigned via the normal RFID-assignment in the webinterface.
+	//#define BUTTON_MATRIX_ENABLE
+	#ifdef BUTTON_MATRIX_ENABLE
+		constexpr uint8_t matrixExpanderI2cAddress = 0x21;    // I2C-address of the matrix-PCA9555 (0x21 => A0 pulled to VCC, A1+A2 to GND); fixed in hardware
+		#define BUTTON_MATRIX_SIZE_X 4                        // Number of columns (1..4)
+		#define BUTTON_MATRIX_SIZE_Y 4                        // Number of rows (1..4)
+		// Channel (200..215) for every coordinate [y][x]; 200 => port 0 channel 0 ... 215 => port 1 channel 7
+		constexpr uint8_t buttonMatrixChannels[BUTTON_MATRIX_SIZE_Y][BUTTON_MATRIX_SIZE_X] = {
+			{200, 201, 202, 203},
+			{204, 205, 206, 207},
+			{208, 209, 210, 211},
+			{212, 213, 214, 215}
+		};
+		// Interrupt-wiring of the matrix-PCA9555's (open-drain, active-low) INT-line. Choose ONE option;
+		// if neither is enabled, the matrix-expander is polled cyclically (not recommended, costs i2c-traffic).
+		// Option A: INT wired to a GPIO of the ESP32. Please note: GPIO 5 is no RTC-GPIO, so it can't wake
+		//           up ESP32 from deepsleep.
+		// Option B (recommended): INT chained to a free input-channel (100..115) of the first port-expander.
+		//           No external parts needed (PCA9555 has internal pullups) + matrix-buttons can wake up
+		//           ESPuino from deepsleep via PE_INTERRUPT_PIN. Requires PORT_EXPANDER_ENABLE. Make sure
+		//           the matrix-PCA9555 is powered from permanent 3.3V (not from the switched
+		//           peripheral-rail) if wakeup should work.
+		#define BM_INTERRUPT_PIN 5
+		//#define BM_INTERRUPT_CHANNEL 107
+	#endif
+
 	//################## BUTTON-Layout ##################################
 	/* German documentation: https://forum.espuino.de/t/das-dynamische-button-layout/224
 	Please note the following numbers as you need to know them in order to define actions for buttons.
@@ -241,7 +271,7 @@
 	#endif
 
 	// enable I2C if necessary
-	#if defined(RFID_READER_TYPE_RUNTIME) || defined(PORT_EXPANDER_ENABLE)
+	#if defined(RFID_READER_TYPE_RUNTIME) || defined(PORT_EXPANDER_ENABLE) || defined(BUTTON_MATRIX_ENABLE)
 		#define I2C_2_ENABLE
 	#endif
 

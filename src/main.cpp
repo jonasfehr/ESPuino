@@ -8,6 +8,7 @@
 #include "Battery.h"
 #include "Bluetooth.h"
 #include "Button.h"
+#include "ButtonMatrix.h"
 #include "Cmd.h"
 #include "Common.h"
 #include "Ftp.h"
@@ -142,6 +143,7 @@ void setup() {
 
 	// Needs i2c first if port-expander is used
 	Port_Init();
+	ButtonMatrix_Init();
 
 	// If port-expander is used, port_init has to be called first, as power can be (possibly) done by port-expander
 	Power_Init();
@@ -235,6 +237,7 @@ void loop() {
 	AudioPlayer_Cyclic();
 	Battery_Cyclic();
 	Button_Cyclic();
+	ButtonMatrix_Cyclic();
 	System_Cyclic();
 	Rfid_PreferenceLookupHandler();
 

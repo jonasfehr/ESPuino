@@ -262,7 +262,7 @@ void System_DeepSleepManager(void) {
 		Power_PeripheralOff();
 		// time to settle down..
 		delay(200);
-#ifdef PORT_EXPANDER_ENABLE
+#if defined(PORT_EXPANDER_ENABLE) || defined(BUTTON_MATRIX_ENABLE)
 		Port_Exit();
 #endif
 		// goto sleep now
