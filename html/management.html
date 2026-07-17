@@ -675,6 +675,10 @@
 							<label for="rfidIdMusic" data-i18n="[html]files.rfid.idNumber"></label>
 							<input type="text" class="form-control" id="rfidIdMusic" maxlength="12" pattern="[0-9]{12}"
 								placeholder="" name="rfidIdMusic" required>
+							<div id="buttonMatrixPicker" class="mt-2" style="display:none">
+								<label data-i18n="files.rfid.matrix.title"></label>
+								<div id="buttonMatrixGrid"></div>
+							</div>
 							<br>
 							<div class="nav nav-tabs" id="SubTab" role="tablist"
 								aria-labelledby="rfidMusicTagsAssignment">
@@ -2587,6 +2591,11 @@
 				document.getElementById("rotaryConfig").style.display = null;
 				$('#rotaryReverse').prop('checked', rotarySettings.reverse);
 			}
+			// button matrix (virtual RFID-cards); only present if compiled in
+			let matrixSettings = settings.buttonMatrix;
+			if (matrixSettings) {
+				buildButtonMatrixPicker(matrixSettings.sizeX, matrixSettings.sizeY);
+			}
 			// buttons
 			let buttonSettings = settings.buttons;
 			if (buttonSettings) {
@@ -3186,6 +3195,31 @@
 				"'": '&#039;'
 			};
 			return text.replace(/[&<>"']/g, function (m) { return map[m]; });
+		}
+
+		// Renders the button-matrix picker (only shown if the firmware was compiled with BUTTON_MATRIX_ENABLE).
+		// Clicking a cell fills the RFID-id input with the virtual RFID-card-id of that coordinate (90010000XXYY).
+		function buildButtonMatrixPicker(sizeX, sizeY) {
+			const grid = document.getElementById('buttonMatrixGrid');
+			grid.innerHTML = '';
+			for (let y = 1; y <= sizeY; y++) {
+				const row = document.createElement('div');
+				row.className = 'mb-1';
+				for (let x = 1; x <= sizeX; x++) {
+					const rfidId = '90010000' + String(x).padStart(2, '0') + String(y).padStart(2, '0');
+					const btn = document.createElement('button');
+					btn.type = 'button';
+					btn.className = 'btn btn-outline-primary btn-sm me-1';
+					btn.textContent = '(' + x + ',' + y + ')';
+					btn.title = rfidId;
+					btn.onclick = function () {
+						document.getElementById('rfidIdMusic').value = rfidId;
+					};
+					row.appendChild(btn);
+				}
+				grid.appendChild(row);
+			}
+			document.getElementById('buttonMatrixPicker').style.display = null;
 		}
 
 		async function rfidAssign(clickedId) {
