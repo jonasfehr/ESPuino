@@ -84,6 +84,10 @@
 		"rotary": {
 			"title": "Codeur rotatif",
 			"reverse": "Inversion du sens de rotation"
+		},
+		"matrix": {
+			"title": "Matrice de boutons",
+			"intchannel": "Canal d'interruption sur l'extenseur de port (100-115)"
 		}
 	},
 	"wifi": {

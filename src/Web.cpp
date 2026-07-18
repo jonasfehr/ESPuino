@@ -19,6 +19,7 @@
 #include "Log.h"
 #include "MemX.h"
 #include "Mqtt.h"
+#include "Port.h"
 #include "Rfid.h"
 #include "RotaryEncoder.h"
 #include "SdCard.h"
@@ -816,6 +817,17 @@ WebsocketCodeType JSONToSettings(JsonObject doc) {
 		}
 		RotaryEncoder_Init();
 	}
+#ifdef BUTTON_MATRIX_ENABLE
+	if (doc["buttonMatrix"].is<JsonObject>()) {
+		// button-matrix: channel of the first port-expander the matrix-INT-line is chained to
+		const uint8_t intChannel = doc["buttonMatrix"]["intChannel"].as<uint8_t>();
+		if (intChannel < 100 || intChannel > 115 || gPrefsSettings.putUChar("matrixIntCh", intChannel) == 0) {
+			Log_Printf(LOGLEVEL_ERROR, webSaveSettingsError, "buttonMatrix");
+			return WebsocketCodeType::Error;
+		}
+		Port_SetMatrixInterruptChannel(intChannel);
+	}
+#endif
 	if (doc["battery"].is<JsonObject>()) {
 		// Battery settings
 		if (gPrefsSettings.putFloat("wLowVoltage", doc["battery"]["warnLowVoltage"].as<float>()) == 0 || gPrefsSettings.putFloat("vIndicatorLow", doc["battery"]["indicatorLow"].as<float>()) == 0 || gPrefsSettings.putFloat("vIndicatorHigh", doc["battery"]["indicatorHi"].as<float>()) == 0 || gPrefsSettings.putFloat("wCritVoltage", doc["battery"]["criticalVoltage"].as<float>()) == 0 || gPrefsSettings.putUInt("vCheckIntv", doc["battery"]["voltageCheckInterval"].as<uint8_t>()) == 0) {
@@ -1138,10 +1150,11 @@ static void settingsToJSON(JsonObject obj, const String section) {
 	}
 #ifdef BUTTON_MATRIX_ENABLE
 	if ((section == "") || (section == "buttonMatrix")) {
-		// button-matrix (virtual RFID-cards); size is compile-time-config, so read-only here
+		// button-matrix (virtual RFID-cards); size is compile-time-config, interrupt-channel is runtime-config
 		JsonObject matrixObj = obj["buttonMatrix"].to<JsonObject>();
 		matrixObj["sizeX"].set(static_cast<uint8_t>(BUTTON_MATRIX_SIZE_X));
 		matrixObj["sizeY"].set(static_cast<uint8_t>(BUTTON_MATRIX_SIZE_Y));
+		matrixObj["intChannel"].set(gPrefsSettings.getUChar("matrixIntCh", BM_INTERRUPT_CHANNEL));
 	}
 #endif
 	// playlist

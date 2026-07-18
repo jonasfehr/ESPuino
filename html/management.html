@@ -1249,6 +1249,14 @@
 								<label for="rotaryReverse" data-i18n="settingsex.rotary.reverse"></label>
 							</fieldset>
 						</div>
+						<div class="col-md-12 mb-4" id="buttonMatrixConfig" style="display:none">
+							<fieldset>
+								<legend class="w-auto" data-i18n="settingsex.matrix.title"></legend><br>
+								<label for="matrixIntChannel" data-i18n="settingsex.matrix.intchannel"></label>: <br>
+								<input type="number" class="form-control" id="matrixIntChannel"
+									name="matrixIntChannel" min="100" max="115">
+							</fieldset>
+						</div>
 						<div class="col-md-12 mb-4" id="settingsExConfig">
 							<fieldset>
 								<legend class="w-auto" data-i18n="settingsex.led.title"></legend><br>
@@ -2595,6 +2603,8 @@
 			let matrixSettings = settings.buttonMatrix;
 			if (matrixSettings) {
 				buildButtonMatrixPicker(matrixSettings.sizeX, matrixSettings.sizeY);
+				document.getElementById("buttonMatrixConfig").style.display = null;
+				document.getElementById("matrixIntChannel").value = matrixSettings.intChannel;
 			}
 			// buttons
 			let buttonSettings = settings.buttons;
@@ -3004,6 +3014,12 @@
 					reverse: $('#rotaryReverse').prop('checked')
 				}
 			};
+			// button matrix is only sent if the firmware was compiled with BUTTON_MATRIX_ENABLE
+			if (window.settings && window.settings.buttonMatrix) {
+				myObj.buttonMatrix = {
+					intChannel: Number(document.getElementById('matrixIntChannel').value)
+				};
+			}
 			// fill LED control colors
 			for (var i = 0; i < myObj.led.numControl; i++) {
 				var element = document.getElementById('controlColor' + i);

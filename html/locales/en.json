@@ -84,6 +84,10 @@
 		"rotary": {
 			"title": "Rotary encoder",
 			"reverse": "Reverse direction of rotation"
+		},
+		"matrix": {
+			"title": "Button-matrix",
+			"intchannel": "Interrupt-channel on port-expander (100-115)"
 		}
 	},
 	"wifi": {

@@ -84,6 +84,10 @@
 		"rotary": {
 			"title": "Drehimpulsgeber",
 			"reverse": "Drehrichtung umkehren"
+		},
+		"matrix": {
+			"title": "Button-Matrix",
+			"intchannel": "Interrupt-Kanal am Port-Expander (100-115)"
 		}
 	},
 	"wifi": {
