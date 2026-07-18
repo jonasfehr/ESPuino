@@ -900,7 +900,7 @@ WebsocketCodeType JSONToSettings(JsonObject doc) {
 		}
 		RotaryEncoder_Init();
 	}
-#ifdef BUTTON_MATRIX_ENABLE
+#if defined(BUTTON_MATRIX_ENABLE) && defined(BM_INTERRUPT_CHANNEL)
 	if (doc["buttonMatrix"].is<JsonObject>()) {
 		// button-matrix: channel of the first port-expander the matrix-INT-line is chained to
 		const uint8_t intChannel = doc["buttonMatrix"]["intChannel"].as<uint8_t>();
@@ -1262,7 +1262,9 @@ static void settingsToJSON(JsonObject obj, const String section) {
 		JsonObject matrixObj = obj["buttonMatrix"].to<JsonObject>();
 		matrixObj["sizeX"].set(static_cast<uint8_t>(BUTTON_MATRIX_SIZE_X));
 		matrixObj["sizeY"].set(static_cast<uint8_t>(BUTTON_MATRIX_SIZE_Y));
+	#ifdef BM_INTERRUPT_CHANNEL
 		matrixObj["intChannel"].set(gPrefsSettings.getUChar("matrixIntCh", BM_INTERRUPT_CHANNEL));
+	#endif
 	}
 #endif
 	// playlist

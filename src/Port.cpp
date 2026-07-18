@@ -38,14 +38,26 @@ bool Port_AllowReadFromPortExpander = false;
 
 #ifdef BUTTON_MATRIX_ENABLE
 uint8_t Port_MatrixInputChannelStatus[2] = {0xFF, 0xFF}; // 0xFF => nothing pressed (until first readout)
-// Channel (100..115) of the first port-expander the matrix-PCA9555's INT-line is chained to.
-// BM_INTERRUPT_CHANNEL is only the default; can be changed at runtime via webinterface (stored in NVS).
-static uint8_t Port_MatrixInterruptChannel = BM_INTERRUPT_CHANNEL;
 void Port_MatrixExpanderHandler(void);
 void Port_MatrixTest(void);
 
-	#ifndef PORT_EXPANDER_ENABLE
-		#error "BUTTON_MATRIX_ENABLE requires PORT_EXPANDER_ENABLE (matrix-INT-line is chained to the first port-expander)"
+	#if defined(BM_INTERRUPT_PIN) && (BM_INTERRUPT_PIN >= 0 && BM_INTERRUPT_PIN <= MAX_GPIO)
+		#define BM_INTERRUPT_PIN_ENABLE
+void IRAM_ATTR PORT_MatrixExpanderISR(void);
+bool Port_AllowReadFromMatrixExpander = false;
+	#endif
+
+	#ifdef BM_INTERRUPT_CHANNEL
+// Channel (100..115) of the first port-expander the matrix-PCA9555's INT-line is chained to.
+// BM_INTERRUPT_CHANNEL is only the default; can be changed at runtime via webinterface (stored in NVS).
+static uint8_t Port_MatrixInterruptChannel = BM_INTERRUPT_CHANNEL;
+	#endif
+
+	#if defined(BM_INTERRUPT_PIN_ENABLE) && defined(BM_INTERRUPT_CHANNEL)
+		#error "BM_INTERRUPT_PIN and BM_INTERRUPT_CHANNEL are mutually exclusive - please enable only one of them"
+	#endif
+	#if defined(BM_INTERRUPT_CHANNEL) && !defined(PORT_EXPANDER_ENABLE)
+		#error "BM_INTERRUPT_CHANNEL requires PORT_EXPANDER_ENABLE (INT-line is chained to the first port-expander)"
 	#endif
 #endif
 
@@ -65,14 +77,25 @@ void Port_Init(void) {
 	Log_Println(portExpanderInterruptEnabled, LOGLEVEL_NOTICE);
 #endif
 
+#ifdef BM_INTERRUPT_PIN_ENABLE
+	pinMode(BM_INTERRUPT_PIN, INPUT_PULLUP);
+	// ISR gets enabled in Port_MatrixExpanderHandler()
+	Log_Println(buttonMatrixInterruptEnabled, LOGLEVEL_NOTICE);
+#endif
+
 #ifdef PORT_EXPANDER_ENABLE
 	Port_AllowReadFromPortExpander = true;
 	Port_ExpanderHandler();
 #endif
 
 #ifdef BUTTON_MATRIX_ENABLE
+	#ifdef BM_INTERRUPT_PIN_ENABLE
+	Port_AllowReadFromMatrixExpander = true;
+	#endif
+	#ifdef BM_INTERRUPT_CHANNEL
 	Port_SetMatrixInterruptChannel(gPrefsSettings.getUChar("matrixIntCh", BM_INTERRUPT_CHANNEL));
 	Log_Println(buttonMatrixInterruptEnabled, LOGLEVEL_NOTICE);
+	#endif
 	Port_MatrixExpanderHandler();
 #endif
 }
@@ -449,12 +472,24 @@ void Port_MatrixExpanderHandler(void) {
 	static uint32_t inputPrev = 0;
 	static bool initialReadDone = false;
 
+	// If interrupt-handling via GPIO is active, only read matrix-expander's registers if interrupt
+	// was fired or the next time if there was a change
+	#ifdef BM_INTERRUPT_PIN_ENABLE
+	if (Port_AllowReadFromMatrixExpander) {
+		Port_AllowReadFromMatrixExpander = false;
+	} else if (!inputChanged && initialReadDone) {
+		return;
+	}
+	#endif
+
+	#ifdef BM_INTERRUPT_CHANNEL
 	// INT-line of matrix-expander is chained to an input-channel of the first port-expander.
 	// Port_ExpanderHandler() runs first in Port_Cyclic(), so this cached channel-state is up to date.
 	// Reading the matrix-expander's input-registers below releases its INT-line again.
 	if (Port_Read(Port_MatrixInterruptChannel) && !inputChanged && initialReadDone) {
 		return;
 	}
+	#endif
 
 	i2cBusTwo.beginTransmission(matrixExpanderI2cAddress);
 	i2cBusTwo.write(0x00); // Pointer to input-register...
@@ -462,6 +497,11 @@ void Port_MatrixExpanderHandler(void) {
 	if (error != 0) {
 		Log_Printf(LOGLEVEL_ERROR, "Error in endTransmission(): %d", error);
 		i2cBusTwo.endTransmission(true);
+
+	#ifdef BM_INTERRUPT_PIN_ENABLE
+		Port_AllowReadFromMatrixExpander = true;
+	#endif
+
 		return;
 	}
 	i2cBusTwo.requestFrom(matrixExpanderI2cAddress, 2u); // ...and read its bytes
@@ -492,8 +532,16 @@ void Port_MatrixExpanderHandler(void) {
 		inputPrev = inputCurr;
 		initialReadDone = true;
 	}
+
+	#ifdef BM_INTERRUPT_PIN_ENABLE
+	// input is stable; go back to interrupt mode
+	if (!inputChanged) {
+		attachInterrupt(digitalPinToInterrupt(BM_INTERRUPT_PIN), PORT_MatrixExpanderISR, ONLOW);
+	}
+	#endif
 }
 
+	#ifdef BM_INTERRUPT_CHANNEL
 // Sets the channel (100..115) of the first port-expander the matrix-PCA9555's INT-line is chained to.
 // Invalid values fall back to the compile-time-default BM_INTERRUPT_CHANNEL.
 void Port_SetMatrixInterruptChannel(const uint8_t _channel) {
@@ -504,6 +552,7 @@ void Port_SetMatrixInterruptChannel(const uint8_t _channel) {
 		Port_MatrixInterruptChannel = BM_INTERRUPT_CHANNEL;
 	}
 }
+	#endif
 
 // Tests if button-matrix-expander can be detected at address configured
 void Port_MatrixTest(void) {
@@ -515,6 +564,21 @@ void Port_MatrixTest(void) {
 		Log_Println(buttonMatrixNotFound, LOGLEVEL_ERROR);
 	}
 }
+
+	#ifdef BM_INTERRUPT_PIN_ENABLE
+		#if (defined(ESP_ARDUINO_VERSION_MAJOR) && (ESP_ARDUINO_VERSION_MAJOR < 3))
+void IRAM_ATTR PORT_MatrixExpanderISR(void) {
+		#else
+void PORT_MatrixExpanderISR(void) {
+		#endif
+	// check if the interrupt pin is actually low and only if it is trigger the handler
+	Port_AllowReadFromMatrixExpander = !digitalRead(BM_INTERRUPT_PIN);
+	// until the interrupt is handled we don't need any more ISR calls
+	if (Port_AllowReadFromMatrixExpander) {
+		detachInterrupt(digitalPinToInterrupt(BM_INTERRUPT_PIN));
+	}
+}
+	#endif
 
 #endif
 

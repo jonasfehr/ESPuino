@@ -3405,8 +3405,11 @@
 			let matrixSettings = settings.buttonMatrix;
 			if (matrixSettings) {
 				buildButtonMatrixPicker(matrixSettings.sizeX, matrixSettings.sizeY);
-				document.getElementById("buttonMatrixConfig").style.display = null;
-				document.getElementById("matrixIntChannel").value = matrixSettings.intChannel;
+				// interrupt-channel is only present if the INT-line is chained to the first port-expander
+				if (matrixSettings.intChannel !== undefined) {
+					document.getElementById("buttonMatrixConfig").style.display = null;
+					document.getElementById("matrixIntChannel").value = matrixSettings.intChannel;
+				}
 			}
 			// buttons
 			let buttonSettings = settings.buttons;
@@ -3896,8 +3899,8 @@
 					reverse: $('#rotaryReverse').prop('checked')
 				}
 			};
-			// button matrix is only sent if the firmware was compiled with BUTTON_MATRIX_ENABLE
-			if (window.settings && window.settings.buttonMatrix) {
+			// button matrix is only sent if the firmware uses the chained interrupt-channel
+			if (window.settings && window.settings.buttonMatrix && window.settings.buttonMatrix.intChannel !== undefined) {
 				myObj.buttonMatrix = {
 					intChannel: Number(document.getElementById('matrixIntChannel').value)
 				};
