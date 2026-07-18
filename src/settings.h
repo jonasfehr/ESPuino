@@ -101,17 +101,13 @@
 			{208, 209, 210, 211},
 			{212, 213, 214, 215}
 		};
-		// Interrupt-wiring of the matrix-PCA9555's (open-drain, active-low) INT-line. Choose ONE option;
-		// if neither is enabled, the matrix-expander is polled cyclically (not recommended, costs i2c-traffic).
-		// Option A: INT wired to a GPIO of the ESP32. Please note: GPIO 5 is no RTC-GPIO, so it can't wake
-		//           up ESP32 from deepsleep.
-		// Option B (recommended): INT chained to a free input-channel (100..115) of the first port-expander.
-		//           No external parts needed (PCA9555 has internal pullups) + matrix-buttons can wake up
-		//           ESPuino from deepsleep via PE_INTERRUPT_PIN. Requires PORT_EXPANDER_ENABLE. Make sure
-		//           the matrix-PCA9555 is powered from permanent 3.3V (not from the switched
-		//           peripheral-rail) if wakeup should work.
-		#define BM_INTERRUPT_PIN 5
-		//#define BM_INTERRUPT_CHANNEL 107
+		// The matrix-PCA9555's (open-drain, active-low) INT-line is chained to a free input-channel
+		// (100..115) of the first port-expander: no external parts needed (PCA9555 has internal pullups)
+		// + matrix-buttons can wake up ESPuino from deepsleep via PE_INTERRUPT_PIN. Make sure the
+		// matrix-PCA9555 is powered from permanent 3.3V (not from the switched peripheral-rail) if
+		// wakeup should work. Requires PORT_EXPANDER_ENABLE.
+		// This value is only the default; the channel can be changed at runtime via webinterface.
+		#define BM_INTERRUPT_CHANNEL 101
 	#endif
 
 	//################## BUTTON-Layout ##################################

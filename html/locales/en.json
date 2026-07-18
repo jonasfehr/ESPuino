@@ -102,6 +102,10 @@
 			"gesturesExp": "While one of these buttons is held down, turning the encoder triggers the assigned action instead of changing the volume. 'Turn right' is the direction that raises the volume. The long-press action of such a button fires when it is released - and not at all if the encoder was turned.",
 			"ccw": "turn left",
 			"cw": "turn right"
+		},
+		"matrix": {
+			"title": "Button-matrix",
+			"intchannel": "Interrupt-channel on port-expander (100-115)"
 		}
 	},
 	"wifi": {

@@ -102,6 +102,10 @@
 			"gesturesExp": "Tant qu'un de ces boutons est maintenu, tourner le codeur rotatif déclenche l'action attribuée au lieu de changer le volume. « Tourner à droite » est le sens qui augmente le volume. L'appui long d'un tel bouton ne se déclenche qu'au relâchement - et pas du tout si le codeur a été tourné.",
 			"ccw": "tourner à gauche",
 			"cw": "tourner à droite"
+		},
+		"matrix": {
+			"title": "Matrice de boutons",
+			"intchannel": "Canal d'interruption sur l'extenseur de port (100-115)"
 		}
 	},
 	"wifi": {

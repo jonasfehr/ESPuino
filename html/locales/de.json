@@ -102,6 +102,10 @@
 			"gesturesExp": "Solange eine dieser Tasten gehalten wird, löst Drehen am Drehimpulsgeber die zugewiesene Aktion aus, statt die Lautstärke zu ändern. 'Rechts drehen' ist die Richtung, die sonst lauter stellt. Die Lang-Aktion einer solchen Taste wird erst beim Loslassen ausgelöst - und gar nicht, wenn gedreht wurde.",
 			"ccw": "links drehen",
 			"cw": "rechts drehen"
+		},
+		"matrix": {
+			"title": "Button-Matrix",
+			"intchannel": "Interrupt-Kanal am Port-Expander (100-115)"
 		}
 	},
 	"wifi": {
