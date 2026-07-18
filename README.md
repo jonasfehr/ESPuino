@@ -237,6 +237,16 @@ channels each - so 16 channels in total. To activate PCA9555 you need to enable
 numbers. Range is `100` (port 0 channel 0) -> `115` (port 1 channel 7). Via `expanderI2cAddress` the
 port expander's I2C-address can be changed. It's `0x20` if pins `A0`, `A1`, `A2` are wired to GND.
 
+Additionally, a *second* PCA9555 (input-only, fixed I2C-address `matrixExpanderI2cAddress`, default
+`0x21` = `A0` wired to VCC) is supported for the [button matrix](#button-matrix-extension)
+extension (`BUTTON_MATRIX_ENABLE`). Its 16 channels are addressed as `200` -> `215`. For its
+(open-drain, active-low) `INT`-line there are two options: wire it to a free ESP32-GPIO
+(`BM_INTERRUPT_PIN`) or - default and recommended - chain it to a free input-channel of the first
+port expander (`BM_INTERRUPT_CHANNEL`, changeable at runtime via web interface). The chained
+variant needs no additional ESP32-GPIO and allows matrix buttons to wake up ESPuino from deepsleep
+via `PE_INTERRUPT_PIN`; make sure the second PCA9555 is powered from permanent 3.3 V (not from the
+switched peripheral-rail) in that case.
+
 ## After ESPuino is connected to your WiFi
 
 After making ESPuino part of your LAN/WiFi, the 'regular' web interface is available at the IP assigned by
@@ -414,6 +424,23 @@ Any of the button actions can also be assigned to [virtual RFID cards](https://f
 Those cards then can be assigned on the web interface like normal cards.
 To select a virtual RFID card, just press the configured button action,
 the virtual RFID automatically gets filled in in the web interface.
+
+#### Button matrix (extension)
+
+As an extension to the six regular buttons, up to 16 additional buttons can be connected via a
+second port expander (PCA9555). The buttons are arranged logically as a matrix of up to 4x4, but
+they are *not* matrix-scanned: every button is wired directly to its own channel of the second
+PCA9555 against GND (internal pullups, no external parts needed). Every press triggers a virtual
+RFID card named after its x/y-coordinate (id-scheme: `90010000XXYY`, e.g. button (2,3) =>
+`900100000203`), so the playback per button (file/directory/URL + playmode) is assigned via the
+normal RFID assignment in the web interface - if the feature is compiled in, the assignment form
+shows a clickable grid with exactly the configured cells that fills in the id for you. Short/long
+press and multi-button-combinations are intentionally not supported for matrix buttons.
+
+To use it, enable `BUTTON_MATRIX_ENABLE` in `settings.h` and adjust matrix size
+(`BUTTON_MATRIX_SIZE_X/Y`), channel mapping (`buttonMatrixChannels`, channels `200`-`215`) and the
+interrupt wiring in the same section. Hardware-details can be found in the
+[port expander](#port-expander-for-developers) section.
 
 ### Audiobook mode
 
