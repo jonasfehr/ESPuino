@@ -15,6 +15,7 @@
 #include "Power.h"
 #include "Rfid.h"
 #include "SdCard.h"
+#include "Trellis.h"
 #include "Web.h"
 #include "Wlan.h"
 #include "esp_system.h"
@@ -223,6 +224,7 @@ void System_PreparePowerDown(void) {
 	Ftp_Exit();
 	Mqtt_Exit();
 	Led_Exit();
+	Trellis_Exit();
 	Bluetooth_Exit();
 
 	if (gPrefsSettings.getBool("recoverVolBoot", false)) {

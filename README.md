@@ -457,6 +457,20 @@ released before the firmware has read the expander, it only wakes up without pla
 a reliable short-press-wakeup use a PCAL9555A and enable `BUTTON_MATRIX_PCAL9555A` (see port
 expander section).
 
+##### Adafruit NeoTrellis
+
+As an alternative to the PCA9555-based matrix, an
+[Adafruit NeoTrellis](https://learn.adafruit.com/adafruit-neotrellis) (4x4 silicone buttons with
+NeoPixels, seesaw-driven via I2C, default address `0x2E`) can be used: enable `NEOTRELLIS_ENABLE`
+instead of `BUTTON_MATRIX_ENABLE` (mutually exclusive). Buttons trigger the same virtual RFID cards
+(`90010000XXYY`) and are assigned the same way in the web interface. Additionally the NeoPixels
+give visual feedback: while a button's content is playing, its pixel is lit and the color follows
+the playback position with the same hue range as the Neopixel ring (`hueStart`/`hueEnd`, including
+the values configured in the web interface); on every change all pixels are cleared and only the
+active one is lit. Brightness is set via `neoTrellisBrightness`. The NeoTrellis connects to the
+same I2C bus as the port expander/RFID reader (3.3 V, SDA, SCL, GND). Wakeup from deepsleep is not
+supported for the NeoTrellis.
+
 ### Audiobook mode
 
 This mode is different from the others because the last playback position is saved, when...

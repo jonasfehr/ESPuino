@@ -26,6 +26,7 @@
 #include "RotaryEncoder.h"
 #include "SdCard.h"
 #include "System.h"
+#include "Trellis.h"
 #include "Web.h"
 #include "Wlan.h"
 #include "gitrevision.h"
@@ -158,6 +159,9 @@ void setup() {
 
 	Led_Init();
 
+	// Needs power first (NeoTrellis is usually connected to the switched peripheral-rail)
+	Trellis_Init();
+
 	// Needs power first
 	SdCard_Init();
 
@@ -238,6 +242,7 @@ void loop() {
 	Battery_Cyclic();
 	Button_Cyclic();
 	ButtonMatrix_Cyclic();
+	Trellis_Cyclic();
 	System_Cyclic();
 	Rfid_PreferenceLookupHandler();
 

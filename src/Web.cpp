@@ -1256,9 +1256,9 @@ static void settingsToJSON(JsonObject obj, const String section) {
 		JsonObject rotaryObj = obj["rotary"].to<JsonObject>();
 		rotaryObj["reverse"].set(gPrefsSettings.getBool("rotaryReverse", false));
 	}
-#ifdef BUTTON_MATRIX_ENABLE
+#if defined(BUTTON_MATRIX_ENABLE) || defined(NEOTRELLIS_ENABLE)
 	if ((section == "") || (section == "buttonMatrix")) {
-		// button-matrix (virtual RFID-cards); size is compile-time-config, interrupt-channel is runtime-config
+		// button-matrix / NeoTrellis (virtual RFID-cards); size is compile-time-config, interrupt-channel is runtime-config
 		JsonObject matrixObj = obj["buttonMatrix"].to<JsonObject>();
 		matrixObj["sizeX"].set(static_cast<uint8_t>(BUTTON_MATRIX_SIZE_X));
 		matrixObj["sizeY"].set(static_cast<uint8_t>(BUTTON_MATRIX_SIZE_Y));

@@ -189,6 +189,8 @@ const char buttonMatrixNotFound[] = "Button-Matrix-Expander nicht gefunden";
 const char buttonMatrixInterruptEnabled[] = "Interrupt für Button-Matrix-Expander aktiviert";
 const char buttonMatrixPressDetected[] = "Matrix-Taste (%u,%u) gedrückt => virtuelle RFID-Karte %s";
 const char buttonMatrixWakePress[] = "Matrix-Taste (%u,%u) hat aufgeweckt => virtuelle RFID-Karte %s";
+const char neoTrellisFound[] = "NeoTrellis gefunden";
+const char neoTrellisNotFound[] = "NeoTrellis nicht gefunden";
 const char playlistGen[] = "Playlist-Generierung";
 const char playlistRecDepth[] = "Playlist-Generierung mit Rekursionstiefe: %u";
 const char bootLoopDetected[] = "Bootschleife erkannt! Letzte RFID wird nicht aufgerufen.";

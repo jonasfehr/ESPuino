@@ -188,6 +188,8 @@ const char buttonMatrixNotFound[] = "Impossible de détecter l'extenseur de la m
 const char buttonMatrixInterruptEnabled[] = "Activation de la gestion des interruptions pour l'extenseur de la matrice de boutons";
 const char buttonMatrixPressDetected[] = "Bouton de matrice (%u,%u) pressé => carte RFID virtuelle %s";
 const char buttonMatrixWakePress[] = "Le bouton de matrice (%u,%u) a réveillé => carte RFID virtuelle %s";
+const char neoTrellisFound[] = "NeoTrellis trouvé";
+const char neoTrellisNotFound[] = "Impossible de détecter le NeoTrellis";
 const char playlistGen[] = "Génération de la liste de lecture";
 const char playlistRecDepth[] = "Génération de la liste de lecture avec profondeur de récursion";
 const char bootLoopDetected[] = "Boucle de démarrage détectée ! Le dernier RFID ne sera pas restauré.";
