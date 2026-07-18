@@ -37,6 +37,12 @@ static uint8_t Trellis_ActiveHue = 0;
 static int16_t Trellis_HueStart = PROGRESS_HUE_START; // Runtime-values (webinterface) win over defines,
 static int16_t Trellis_HueEnd = PROGRESS_HUE_END; // exactly like the Neopixel-ring does it
 
+// Short red blink of a pressed button that has no RFID-assignment yet ("something reacted"-feedback)
+static int16_t Trellis_BlinkKey = -1; // -1 => no blink active
+static uint32_t Trellis_BlinkStartTimestamp = 0;
+constexpr uint32_t Trellis_BlinkDuration = 600; // ms; with 150ms interval => two red flashes
+constexpr uint32_t Trellis_BlinkInterval = 150;
+
 // Called by Trellis_Device.read() for every key-event
 static TrellisCallback Trellis_KeyCallback(keyEvent evt) {
 	if (evt.bit.EDGE != SEESAW_KEYPAD_EDGE_RISING || System_AreControlsLocked()) {
@@ -49,6 +55,14 @@ static TrellisCallback Trellis_KeyCallback(keyEvent evt) {
 	char rfidId[cardIdStringSize];
 	snprintf(rfidId, sizeof(rfidId), BUTTON_MATRIX_RFID_PREFIX "%02u%02u", (unsigned) (x + 1u), (unsigned) (y + 1u));
 	Log_Printf(LOGLEVEL_NOTICE, buttonMatrixPressDetected, x + 1u, y + 1u, rfidId);
+
+	// No RFID-assignment for this button yet: blink its pixel red shortly as feedback. The id is
+	// still sent to the queue, so the webinterface's id-field gets auto-filled for easy assignment.
+	if (!gPrefsRfid.isKey(rfidId)) {
+		Trellis_BlinkKey = evt.bit.NUM;
+		Trellis_BlinkStartTimestamp = millis();
+	}
+
 	xQueueSend(gRfidCardQueue, rfidId, 0);
 
 	return 0;
@@ -106,6 +120,25 @@ void Trellis_Cyclic(void) {
 	if (currentTimestamp - lastReadTimestamp >= 20) {
 		lastReadTimestamp = currentTimestamp;
 		Trellis_Device.read();
+	}
+
+	// Red blink of an unassigned button takes precedence over the normal LED-update
+	if (Trellis_BlinkKey >= 0) {
+		static int8_t lastBlinkPhase = -1;
+		uint32_t const elapsed = currentTimestamp - Trellis_BlinkStartTimestamp;
+		if (elapsed >= Trellis_BlinkDuration) {
+			Trellis_BlinkKey = -1;
+			lastBlinkPhase = -1;
+			Trellis_ActiveKey = -2; // force full redraw below (clears the blink-pixel again)
+		} else {
+			int8_t const blinkPhase = (elapsed / Trellis_BlinkInterval) % 2; // 0 => red, 1 => off
+			if (blinkPhase != lastBlinkPhase) {
+				lastBlinkPhase = blinkPhase;
+				Trellis_Device.pixels.setPixelColor(Trellis_BlinkKey, (blinkPhase == 0) ? seesaw_NeoPixel::Color(255, 0, 0) : 0);
+				Trellis_Device.pixels.show();
+			}
+			return;
+		}
 	}
 
 	// Update LED: only the active button is lit; color follows playback-position (hueStart -> hueEnd)

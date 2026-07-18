@@ -467,7 +467,9 @@ instead of `BUTTON_MATRIX_ENABLE` (mutually exclusive). Buttons trigger the same
 give visual feedback: while a button's content is playing, its pixel is lit and the color follows
 the playback position with the same hue range as the Neopixel ring (`hueStart`/`hueEnd`, including
 the values configured in the web interface); on every change all pixels are cleared and only the
-active one is lit. Brightness is set via `neoTrellisBrightness`. The NeoTrellis connects to the
+active one is lit. Pressing a button that has no assignment yet blinks its pixel red shortly (the
+id still gets pushed to the web interface's assignment form). Brightness is set via
+`neoTrellisBrightness`. The NeoTrellis connects to the
 same I2C bus as the port expander/RFID reader (3.3 V, SDA, SCL, GND). Wakeup from deepsleep is not
 supported for the NeoTrellis.
 
