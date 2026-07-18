@@ -53,6 +53,10 @@ bool Port_AllowReadFromMatrixExpander = false;
 static uint8_t Port_MatrixInterruptChannel = BM_INTERRUPT_CHANNEL;
 	#endif
 
+	#ifdef BUTTON_MATRIX_PCAL9555A
+static void Port_MatrixConfigurePcal9555a(void);
+	#endif
+
 	#if defined(BM_INTERRUPT_PIN_ENABLE) && defined(BM_INTERRUPT_CHANNEL)
 		#error "BM_INTERRUPT_PIN and BM_INTERRUPT_CHANNEL are mutually exclusive - please enable only one of them"
 	#endif
@@ -69,6 +73,9 @@ void Port_Init(void) {
 
 #ifdef BUTTON_MATRIX_ENABLE
 	Port_MatrixTest();
+	#ifdef BUTTON_MATRIX_PCAL9555A
+	Port_MatrixConfigurePcal9555a();
+	#endif
 #endif
 
 #ifdef PE_INTERRUPT_PIN_ENABLE
@@ -551,6 +558,42 @@ void Port_SetMatrixInterruptChannel(const uint8_t _channel) {
 		Log_Printf(LOGLEVEL_ERROR, "Invalid matrix-interrupt-channel: %u (using default %u)", _channel, BM_INTERRUPT_CHANNEL);
 		Port_MatrixInterruptChannel = BM_INTERRUPT_CHANNEL;
 	}
+}
+	#endif
+
+	#ifdef BUTTON_MATRIX_PCAL9555A
+// Configures the "Agile I/O"-extensions of the PCAL9555A (registers beyond the PCA9555-compatible set).
+// Datasheet: https://www.nxp.com/docs/en/data-sheet/PCAL9555A.pdf
+// - internal pull-ups get enabled explicitly (unlike PCA9555, the PCAL9555A's pulls default to off!)
+// - input-latch gets enabled: a short button-press during deepsleep is retained in the input-registers
+//   (and keeps INT asserted) until they are read after boot - that way the wake-press survives even if
+//   the button was released while ESP32 was still booting
+// - interrupts get unmasked explicitly for all channels
+// Note: register-pairs are written with auto-increment (port 0 + port 1 in one transmission).
+static void Port_MatrixConfigurePcal9555a(void) {
+	i2cBusTwo.beginTransmission(matrixExpanderI2cAddress);
+	i2cBusTwo.write(0x46); // Pointer to pull-up/pull-down enable-register (port 0)
+	i2cBusTwo.write(0xFF); // port 0: enable pulls on all channels
+	i2cBusTwo.write(0xFF); // port 1: enable pulls on all channels
+	i2cBusTwo.endTransmission();
+
+	i2cBusTwo.beginTransmission(matrixExpanderI2cAddress);
+	i2cBusTwo.write(0x48); // Pointer to pull-up/pull-down selection-register (port 0)
+	i2cBusTwo.write(0xFF); // port 0: select pull-up on all channels
+	i2cBusTwo.write(0xFF); // port 1: select pull-up on all channels
+	i2cBusTwo.endTransmission();
+
+	i2cBusTwo.beginTransmission(matrixExpanderI2cAddress);
+	i2cBusTwo.write(0x44); // Pointer to input-latch-register (port 0)
+	i2cBusTwo.write(0xFF); // port 0: latch all inputs
+	i2cBusTwo.write(0xFF); // port 1: latch all inputs
+	i2cBusTwo.endTransmission();
+
+	i2cBusTwo.beginTransmission(matrixExpanderI2cAddress);
+	i2cBusTwo.write(0x4A); // Pointer to interrupt-mask-register (port 0)
+	i2cBusTwo.write(0x00); // port 0: unmask interrupts on all channels
+	i2cBusTwo.write(0x00); // port 1: unmask interrupts on all channels
+	i2cBusTwo.endTransmission();
 }
 	#endif
 

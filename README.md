@@ -247,6 +247,14 @@ variant needs no additional ESP32-GPIO and allows matrix buttons to wake up ESPu
 via `PE_INTERRUPT_PIN`; make sure the second PCA9555 is powered from permanent 3.3 V (not from the
 switched peripheral-rail) in that case.
 
+Instead of a plain PCA9555, the pin- and register-compatible
+[PCAL9555A](https://www.nxp.com/docs/en/data-sheet/PCAL9555A.pdf) can be used for the button matrix
+(`BUTTON_MATRIX_PCAL9555A`). Its input-latch retains a short button-press during deepsleep until
+the ESP32 has booted and read the registers, so the wake-press reliably identifies the button even
+if it was already released - with a plain PCA9555 this only works as long as the button is still
+pressed. The firmware configures the latch, interrupt-mask and internal pull-ups automatically
+(note: the PCAL9555A's pull-ups are off by default, unlike the PCA9555's).
+
 ## After ESPuino is connected to your WiFi
 
 After making ESPuino part of your LAN/WiFi, the 'regular' web interface is available at the IP assigned by
@@ -441,6 +449,13 @@ To use it, enable `BUTTON_MATRIX_ENABLE` in `settings.h` and adjust matrix size
 (`BUTTON_MATRIX_SIZE_X/Y`), channel mapping (`buttonMatrixChannels`, channels `200`-`215`) and the
 interrupt wiring in the same section. Hardware-details can be found in the
 [port expander](#port-expander-for-developers) section.
+
+Matrix buttons can also wake up ESPuino from deepsleep (chained-interrupt wiring): the pressed
+button's virtual RFID card starts playing right after boot. With a plain PCA9555 the button has to
+be *kept pressed* (~0.5 s) while waking up, because the chip doesn't remember presses - if it's
+released before the firmware has read the expander, it only wakes up without playing anything. For
+a reliable short-press-wakeup use a PCAL9555A and enable `BUTTON_MATRIX_PCAL9555A` (see port
+expander section).
 
 ### Audiobook mode
 

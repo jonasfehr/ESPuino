@@ -28,6 +28,37 @@ void ButtonMatrix_Init(void) {
 			ButtonMatrix_LastPressTimestamp[y][x] = 0;
 		}
 	}
+
+	// After wakeup from deepsleep: if a matrix-button is (still) pressed, directly trigger its
+	// virtual RFID-card. Port_Init() has just read the input-registers, so this catches buttons
+	// that are kept pressed while waking up. With a PCAL9555A (BUTTON_MATRIX_PCAL9555A) the press
+	// is latched by the chip, so it's even caught if the button was released during boot.
+	esp_sleep_wakeup_cause_t const wakeupCause = esp_sleep_get_wakeup_cause();
+	if (wakeupCause != ESP_SLEEP_WAKEUP_EXT0 && wakeupCause != ESP_SLEEP_WAKEUP_EXT1) {
+		return;
+	}
+
+	bool wakePressHandled = false;
+	unsigned long currentTimestamp = millis();
+	for (uint8_t y = 0; y < BUTTON_MATRIX_SIZE_Y; y++) {
+		for (uint8_t x = 0; x < BUTTON_MATRIX_SIZE_X; x++) {
+			if (Port_Read(buttonMatrixChannels[y][x])) {
+				continue;
+			}
+			// Mark every pressed cell as already-handled so ButtonMatrix_Cyclic() doesn't fire again
+			ButtonMatrix_LastState[y][x] = false;
+			ButtonMatrix_LastPressTimestamp[y][x] = currentTimestamp;
+
+			// Only the first pressed cell triggers playback (rfid-queue holds one element anyway)
+			if (!wakePressHandled) {
+				wakePressHandled = true;
+				char rfidId[cardIdStringSize];
+				snprintf(rfidId, sizeof(rfidId), BUTTON_MATRIX_RFID_PREFIX "%02u%02u", (unsigned) (x + 1u), (unsigned) (y + 1u));
+				Log_Printf(LOGLEVEL_NOTICE, buttonMatrixWakePress, x + 1u, y + 1u, rfidId);
+				xQueueSend(gRfidCardQueue, rfidId, 0);
+			}
+		}
+	}
 }
 
 void ButtonMatrix_Cyclic(void) {

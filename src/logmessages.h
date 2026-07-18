@@ -185,6 +185,7 @@ extern const char buttonMatrixFound[];
 extern const char buttonMatrixNotFound[];
 extern const char buttonMatrixInterruptEnabled[];
 extern const char buttonMatrixPressDetected[];
+extern const char buttonMatrixWakePress[];
 extern const char warningRefactoring[];
 extern const char playlistGen[];
 extern const char playlistRecDepth[];

@@ -114,6 +114,14 @@
 		//           default; it can be changed at runtime via webinterface.
 		//#define BM_INTERRUPT_PIN 5
 		#define BM_INTERRUPT_CHANNEL 104
+
+		// Enable this if the second expander is a PCAL9555A (pin/register-compatible successor of the
+		// PCA9555 with "Agile I/O"-extensions). Its input-latch then retains a short button-press during
+		// deepsleep until ESP32 has booted, so the pressed button reliably triggers its virtual
+		// RFID-card after wakeup - even if it was released while booting. With a plain PCA9555 the
+		// button has to be kept pressed (~0.5s) while waking up instead. The PCAL9555A's internal
+		// pull-ups are off by default; the firmware enables them automatically if this flag is set.
+		//#define BUTTON_MATRIX_PCAL9555A
 	#endif
 
 	//################## BUTTON-Layout ##################################

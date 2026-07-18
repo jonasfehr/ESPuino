@@ -189,6 +189,7 @@ const char buttonMatrixFound[] = "Button-matrix-expander found";
 const char buttonMatrixNotFound[] = "Unable to detect button-matrix-expander";
 const char buttonMatrixInterruptEnabled[] = "Enabled interrupt-handling for button-matrix-expander";
 const char buttonMatrixPressDetected[] = "Matrix-button (%u,%u) pressed => virtual RFID-card %s";
+const char buttonMatrixWakePress[] = "Matrix-button (%u,%u) caused wakeup => virtual RFID-card %s";
 const char playlistGen[] = "Playlist-generation";
 const char playlistRecDepth[] = "Playlist-generation with recursion depth";
 const char bootLoopDetected[] = "Bootloop detected! Last RFID won't be restored.";
