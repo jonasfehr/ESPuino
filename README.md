@@ -442,8 +442,13 @@ PCA9555 against GND (internal pullups, no external parts needed). Every press tr
 RFID card named after its x/y-coordinate (id-scheme: `90010000XXYY`, e.g. button (2,3) =>
 `900100000203`), so the playback per button (file/directory/URL + playmode) is assigned via the
 normal RFID assignment in the web interface - if the feature is compiled in, the assignment form
-shows a clickable grid with exactly the configured cells that fills in the id for you. Short/long
-press and multi-button-combinations are intentionally not supported for matrix buttons.
+shows a clickable grid with exactly the configured cells that fills in the id for you.
+Multi-button-combinations are intentionally not supported for matrix buttons.
+
+Pressing the button whose content is *currently playing* doesn't restart it: a short press skips to
+the next track and a long press (`intervalToLongPress`) jumps back to the first track. Both actions
+are configurable via `BUTTON_MATRIX_ACTIVE_SHORT` / `BUTTON_MATRIX_ACTIVE_LONG` in `settings.h`
+(any action from `src/values.h` can be used). This applies to the NeoTrellis as well.
 
 To use it, enable `BUTTON_MATRIX_ENABLE` in `settings.h` and adjust matrix size
 (`BUTTON_MATRIX_SIZE_X/Y`), channel mapping (`buttonMatrixChannels`, channels `200`-`215`) and the

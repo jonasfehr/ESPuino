@@ -5,6 +5,8 @@
 
 #ifdef BUTTON_MATRIX_ENABLE
 
+	#include "AudioPlayer.h"
+	#include "Cmd.h"
 	#include "Log.h"
 	#include "Port.h"
 	#include "Queues.h"
@@ -20,6 +22,22 @@ static_assert(BUTTON_MATRIX_SIZE_Y >= 1 && BUTTON_MATRIX_SIZE_Y <= 4, "BUTTON_MA
 // RFID-assignment in the webinterface.
 static bool ButtonMatrix_LastState[BUTTON_MATRIX_SIZE_Y][BUTTON_MATRIX_SIZE_X];
 static unsigned long ButtonMatrix_LastPressTimestamp[BUTTON_MATRIX_SIZE_Y][BUTTON_MATRIX_SIZE_X];
+
+// Pressing the *active* (currently playing) button doesn't restart its playlist; instead a short
+// press triggers BUTTON_MATRIX_ACTIVE_SHORT (on release) and a long press BUTTON_MATRIX_ACTIVE_LONG
+// (after intervalToLongPress while still pressed) - see settings.h
+static int8_t ButtonMatrix_PressedActiveX = -1; // -1 => active button currently not pressed
+static int8_t ButtonMatrix_PressedActiveY = -1;
+static unsigned long ButtonMatrix_ActivePressStartTimestamp = 0;
+static bool ButtonMatrix_LongPressFired = false;
+
+// Returns true if the virtual RFID-card _rfidId is the one that is currently playing
+static bool ButtonMatrix_IsCardActive(const char *_rfidId) {
+	if (gPlayProperties.playMode == NO_PLAYLIST || gPlayProperties.playlistFinished) {
+		return false;
+	}
+	return strncmp(gPlayProperties.playRfidTag, _rfidId, cardIdStringSize - 1) == 0;
+}
 
 void ButtonMatrix_Init(void) {
 	for (uint8_t y = 0; y < BUTTON_MATRIX_SIZE_Y; y++) {
@@ -63,6 +81,8 @@ void ButtonMatrix_Init(void) {
 
 void ButtonMatrix_Cyclic(void) {
 	if (System_AreControlsLocked()) {
+		ButtonMatrix_PressedActiveX = -1;
+		ButtonMatrix_PressedActiveY = -1;
 		return;
 	}
 
@@ -77,12 +97,35 @@ void ButtonMatrix_Cyclic(void) {
 
 				char rfidId[cardIdStringSize];
 				snprintf(rfidId, sizeof(rfidId), BUTTON_MATRIX_RFID_PREFIX "%02u%02u", (unsigned) (x + 1u), (unsigned) (y + 1u));
-				Log_Printf(LOGLEVEL_NOTICE, buttonMatrixPressDetected, x + 1u, y + 1u, rfidId);
-				xQueueSend(gRfidCardQueue, rfidId, 0);
+
+				if (ButtonMatrix_IsCardActive(rfidId)) {
+					// Press of the *active* button: don't restart its playlist - wait for release
+					// (short) or intervalToLongPress (long, handled below) instead
+					ButtonMatrix_PressedActiveX = x;
+					ButtonMatrix_PressedActiveY = y;
+					ButtonMatrix_ActivePressStartTimestamp = currentTimestamp;
+					ButtonMatrix_LongPressFired = false;
+				} else {
+					Log_Printf(LOGLEVEL_NOTICE, buttonMatrixPressDetected, x + 1u, y + 1u, rfidId);
+					xQueueSend(gRfidCardQueue, rfidId, 0);
+				}
+			} else if (notPressed && !ButtonMatrix_LastState[y][x] && x == ButtonMatrix_PressedActiveX && y == ButtonMatrix_PressedActiveY) {
+				// Release of the active button: short press => configured short-action
+				if (!ButtonMatrix_LongPressFired && (currentTimestamp - ButtonMatrix_ActivePressStartTimestamp) < intervalToLongPress) {
+					Cmd_Action(BUTTON_MATRIX_ACTIVE_SHORT);
+				}
+				ButtonMatrix_PressedActiveX = -1;
+				ButtonMatrix_PressedActiveY = -1;
 			}
 
 			ButtonMatrix_LastState[y][x] = notPressed;
 		}
+	}
+
+	// Long press on the active button fires while still pressed (like the regular buttons do)
+	if (ButtonMatrix_PressedActiveX >= 0 && !ButtonMatrix_LongPressFired && (currentTimestamp - ButtonMatrix_ActivePressStartTimestamp) >= intervalToLongPress) {
+		ButtonMatrix_LongPressFired = true;
+		Cmd_Action(BUTTON_MATRIX_ACTIVE_LONG);
 	}
 }
 

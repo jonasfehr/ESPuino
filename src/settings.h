@@ -139,6 +139,14 @@
 		#define BUTTON_MATRIX_SIZE_Y 4
 	#endif
 
+	#if defined(BUTTON_MATRIX_ENABLE) || defined(NEOTRELLIS_ENABLE)
+		// Pressing the button whose content is currently playing doesn't restart the playlist; instead
+		// these actions are triggered (all actions from values.h can be used; short press fires on
+		// release, long press fires after intervalToLongPress while still pressed):
+		#define BUTTON_MATRIX_ACTIVE_SHORT CMD_NEXTTRACK  // short press on active button => next track
+		#define BUTTON_MATRIX_ACTIVE_LONG  CMD_FIRSTTRACK // long press on active button => first track / start over
+	#endif
+
 	//################## BUTTON-Layout ##################################
 	/* German documentation: https://forum.espuino.de/t/das-dynamische-button-layout/224
 	Please note the following numbers as you need to know them in order to define actions for buttons.

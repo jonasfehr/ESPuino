@@ -7,6 +7,7 @@
 
 	#include "AudioPlayer.h"
 	#include "ButtonMatrix.h" // BUTTON_MATRIX_RFID_PREFIX (NeoTrellis shares the virtual RFID-card id-scheme)
+	#include "Cmd.h"
 	#include "Log.h"
 	#include "Queues.h"
 	#include "Rfid.h"
@@ -43,9 +44,43 @@ static uint32_t Trellis_BlinkStartTimestamp = 0;
 constexpr uint32_t Trellis_BlinkDuration = 600; // ms; with 150ms interval => two red flashes
 constexpr uint32_t Trellis_BlinkInterval = 150;
 
+// Pressing the *active* (currently playing) button doesn't restart its playlist; instead a short
+// press triggers BUTTON_MATRIX_ACTIVE_SHORT (on release) and a long press BUTTON_MATRIX_ACTIVE_LONG
+// (after intervalToLongPress while still pressed) - see settings.h
+static int16_t Trellis_PressedActiveKey = -1; // -1 => active button currently not pressed
+static uint32_t Trellis_PressStartTimestamp = 0;
+static bool Trellis_LongPressFired = false;
+
+static int16_t Trellis_GetActiveKey(void);
+
 // Called by Trellis_Device.read() for every key-event
 static TrellisCallback Trellis_KeyCallback(keyEvent evt) {
-	if (evt.bit.EDGE != SEESAW_KEYPAD_EDGE_RISING || System_AreControlsLocked()) {
+	if (System_AreControlsLocked()) {
+		Trellis_PressedActiveKey = -1;
+		return 0;
+	}
+
+	if (evt.bit.EDGE == SEESAW_KEYPAD_EDGE_FALLING) {
+		// Release of the active button: short press => configured short-action
+		if (evt.bit.NUM == Trellis_PressedActiveKey) {
+			if (!Trellis_LongPressFired && (millis() - Trellis_PressStartTimestamp) < intervalToLongPress) {
+				Cmd_Action(BUTTON_MATRIX_ACTIVE_SHORT);
+			}
+			Trellis_PressedActiveKey = -1;
+		}
+		return 0;
+	}
+
+	if (evt.bit.EDGE != SEESAW_KEYPAD_EDGE_RISING) {
+		return 0;
+	}
+
+	// Press of the *active* button: don't restart its playlist - wait for release (short) or
+	// intervalToLongPress (long, handled in Trellis_Cyclic()) instead
+	if (evt.bit.NUM == Trellis_GetActiveKey()) {
+		Trellis_PressedActiveKey = evt.bit.NUM;
+		Trellis_PressStartTimestamp = millis();
+		Trellis_LongPressFired = false;
 		return 0;
 	}
 
@@ -82,6 +117,7 @@ void Trellis_Init(void) {
 	Trellis_Device.pixels.setBrightness(neoTrellisBrightness);
 	for (uint8_t key = 0; key < NEO_TRELLIS_NUM_KEYS; key++) {
 		Trellis_Device.activateKey(key, SEESAW_KEYPAD_EDGE_RISING);
+		Trellis_Device.activateKey(key, SEESAW_KEYPAD_EDGE_FALLING);
 		Trellis_Device.registerCallback(key, Trellis_KeyCallback);
 		Trellis_Device.pixels.setPixelColor(key, 0);
 	}
@@ -120,6 +156,12 @@ void Trellis_Cyclic(void) {
 	if (currentTimestamp - lastReadTimestamp >= 20) {
 		lastReadTimestamp = currentTimestamp;
 		Trellis_Device.read();
+	}
+
+	// Long press on the active button fires while still pressed (like the regular buttons do)
+	if (Trellis_PressedActiveKey >= 0 && !Trellis_LongPressFired && (currentTimestamp - Trellis_PressStartTimestamp) >= intervalToLongPress) {
+		Trellis_LongPressFired = true;
+		Cmd_Action(BUTTON_MATRIX_ACTIVE_LONG);
 	}
 
 	// Red blink of an unassigned button takes precedence over the normal LED-update
