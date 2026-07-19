@@ -51,6 +51,13 @@ static int16_t Trellis_PressedActiveKey = -1; // -1 => active button currently n
 static uint32_t Trellis_PressStartTimestamp = 0;
 static bool Trellis_LongPressFired = false;
 
+// White flash of a pressed *assigned* button: lights up immediately to bridge the latency until
+// playback has started (SD-access, playlist-generation); replaced by the normal playback-color as
+// soon as the button becomes the active one, or cleared after a timeout (e.g. content not found)
+static int16_t Trellis_FlashKey = -1; // -1 => no flash active
+static uint32_t Trellis_FlashStartTimestamp = 0;
+constexpr uint32_t Trellis_FlashTimeout = 1500; // ms
+
 static int16_t Trellis_GetActiveKey(void);
 
 // Called by Trellis_Device.read() for every key-event
@@ -96,6 +103,13 @@ static TrellisCallback Trellis_KeyCallback(keyEvent evt) {
 	if (!gPrefsRfid.isKey(rfidId)) {
 		Trellis_BlinkKey = evt.bit.NUM;
 		Trellis_BlinkStartTimestamp = millis();
+	} else {
+		// Assigned button: flash its pixel white right away as immediate feedback (playback-start
+		// takes a moment); the normal playback-color takes over once the card is actually playing
+		Trellis_FlashKey = evt.bit.NUM;
+		Trellis_FlashStartTimestamp = millis();
+		Trellis_Device.pixels.setPixelColor(evt.bit.NUM, seesaw_NeoPixel::Color(255, 255, 255));
+		Trellis_Device.pixels.show();
 	}
 
 	xQueueSend(gRfidCardQueue, rfidId, 0);
@@ -179,6 +193,17 @@ void Trellis_Cyclic(void) {
 				Trellis_Device.pixels.setPixelColor(Trellis_BlinkKey, (blinkPhase == 0) ? seesaw_NeoPixel::Color(255, 0, 0) : 0);
 				Trellis_Device.pixels.show();
 			}
+			return;
+		}
+	}
+
+	// White press-flash: keep the pixel lit until the pressed card is actually playing (then the
+	// normal update below takes over) or until the timeout elapsed (e.g. content not found)
+	if (Trellis_FlashKey >= 0) {
+		if (Trellis_GetActiveKey() == Trellis_FlashKey || (currentTimestamp - Trellis_FlashStartTimestamp) >= Trellis_FlashTimeout) {
+			Trellis_FlashKey = -1;
+			Trellis_ActiveKey = -2; // force full redraw below (clears the flash-pixel or recolors it)
+		} else {
 			return;
 		}
 	}
