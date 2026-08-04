@@ -145,6 +145,8 @@
 		// NEOPIXEL_ENABLE (the animation-engine); LED_PIN may stay unconnected. Set the LED-count in
 		// the webinterface to 12 (or 16) so the ring-geometry matches.
 		#define NEOTRELLIS_RING_OVERLAY
+		constexpr uint16_t neoTrellisOverlayHoldMs = 1500;    // How long the last transient frame stays visible (ms, min. 500)
+		constexpr uint16_t neoTrellisOverlayFadeMs = 600;     // Cross-fade back to the pad-scene afterwards (ms, 0 = hard cut)
 
 		// Idle/playback-scene: every button keeps a fixed rainbow-hue (so content can be learned by
 		// color), only brightness changes.
@@ -153,6 +155,12 @@
 		constexpr uint8_t neoTrellisIdleUnassignedDim = 8;   // Idle-glow of buttons without assignment (0 = off)
 		constexpr uint8_t neoTrellisPlayOthersDim = 26;      // Brightness of the other assigned buttons while playing (0 = off)
 		constexpr uint8_t neoTrellisPauseActiveBright = 153; // Brightness of the active button while paused (static, no pulsing)
+
+		// Every changed pixel costs one i2c-transaction, so updating too often makes the LEDs flicker
+		// (and steals bus-time from the port-expander). Raise the interval / the quantization if you
+		// still see flickering, lower them for smoother fades.
+		constexpr uint16_t neoTrellisLedIntervalMs = 100;    // Min. time between two pad-refreshes (ms)
+		constexpr uint8_t neoTrellisBrightnessStep = 8;      // Brightness is quantized to this step (1 = off)
 	#endif
 
 	#if defined(BUTTON_MATRIX_ENABLE) || defined(NEOTRELLIS_ENABLE)

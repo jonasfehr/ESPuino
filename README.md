@@ -493,9 +493,18 @@ pixels**, arranged as a ring (clockwise, starting top left); if an animation use
 LEDs, the **4 inner pixels continue that spiral**. Idle, playback and pause are *not* mirrored -
 there the NeoTrellis shows its own scenes described above.
 
+The last transient frame is held for `neoTrellisOverlayHoldMs` (1.5 s by default, at least 500 ms)
+and then cross-fades back into the pad scene over `neoTrellisOverlayFadeMs`, so short animations
+(a single volume step, for example) stay readable instead of flashing by.
+
 This requires `NEOPIXEL_ENABLE` to stay enabled (it provides the animation engine), but `LED_PIN`
 may remain unconnected. Set the LED count in the web interface to **12** (or 16) so the ring
 geometry matches the pad.
+
+Note on flickering: every changed pixel is a separate I2C transaction to the seesaw, so refreshing
+too often makes the pad flicker and steals bus time from the port expander. If you see flickering,
+raise `neoTrellisLedIntervalMs` (refresh interval) and/or `neoTrellisBrightnessStep` (brightness
+quantization - larger steps mean fewer pixels change per refresh); lower them for smoother fades.
 
 ### Audiobook mode
 

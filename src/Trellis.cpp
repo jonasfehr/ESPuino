@@ -39,8 +39,8 @@ constexpr uint32_t Trellis_AssignedRefreshInterval = 5000; // ms
 // Short red blink of a pressed button that has no RFID-assignment yet ("something reacted"-feedback)
 static int16_t Trellis_BlinkKey = -1; // -1 => no blink active
 static uint32_t Trellis_BlinkStartTimestamp = 0;
-constexpr uint32_t Trellis_BlinkDuration = 600; // ms; with 150ms interval => two red flashes
-constexpr uint32_t Trellis_BlinkInterval = 150;
+constexpr uint32_t Trellis_BlinkDuration = 800; // ms; with 200ms interval => two red flashes
+constexpr uint32_t Trellis_BlinkInterval = 200;
 
 // Press-highlight: a pressed *assigned* button is shown in its own color at full brightness right
 // away, bridging the latency until playback has started (SD-access, playlist-generation)
@@ -63,7 +63,9 @@ static CRGB Trellis_MirrorFrame[NEO_TRELLIS_NUM_KEYS];
 static uint16_t Trellis_MirrorCount = 0;
 static uint32_t Trellis_MirrorTimestamp = 0;
 static bool Trellis_MirrorValid = false;
-constexpr uint32_t Trellis_MirrorTimeout = 500; // ms without a new frame => overlay ends
+// The last transient frame is held for this long before it cross-fades back to the pad-scene, so a
+// short animation (e.g. one volume-step) doesn't vanish immediately
+constexpr uint32_t Trellis_OverlayHold = (neoTrellisOverlayHoldMs < 500) ? 500 : neoTrellisOverlayHoldMs;
 
 // The 12 outer pixels replace the Neopixel-ring (clockwise, starting top-left); the 4 inner ones
 // continue that spiral, so ring-animations with more than 12 LEDs still look right:
@@ -101,9 +103,18 @@ static_assert(Trellis_SpiralMapIsValid(), "Trellis_SpiralMap must be a permutati
 
 static int16_t Trellis_GetActiveKey(void);
 
+// Brightness is quantized so slowly changing scenes don't rewrite every pixel on every refresh
+// (each changed pixel is one i2c-transaction, and too much traffic makes the pad flicker)
+static uint8_t Trellis_Quantize(const uint8_t _value) {
+	if (neoTrellisBrightnessStep <= 1 || _value == 0) {
+		return _value;
+	}
+	return (uint8_t) ((_value / neoTrellisBrightnessStep) * neoTrellisBrightnessStep);
+}
+
 // Fixed rainbow color of a key at the given brightness
 static CRGB Trellis_KeyColor(const uint8_t _key, const uint8_t _value) {
-	return CHSV(_key * Trellis_HueStep, 255, _value);
+	return CHSV(_key * Trellis_HueStep, 255, Trellis_Quantize(_value));
 }
 
 // Triangle wave between _min and _max with the given period (used for breathing/pulsing)
@@ -264,25 +275,30 @@ void Trellis_MirrorFromLedTask(const CRGB *frame, const int16_t count, const Led
 	portEXIT_CRITICAL(&Trellis_MirrorMux);
 }
 
-// Draws the mirrored ring-frame as spiral; returns false if no recent frame is available
-static bool Trellis_DrawOverlay(CRGB *_frame, const uint32_t _now) {
+// Draws the mirrored ring-frame as spiral and returns how strongly it should be blended over the
+// pad-scene: 255 while it is being held, then fading down to 0 (= overlay over, scene only)
+static uint8_t Trellis_DrawOverlay(CRGB *_frame, const uint32_t _now) {
 	CRGB mirror[NEO_TRELLIS_NUM_KEYS];
 	uint16_t count;
+	uint32_t age;
 
 	portENTER_CRITICAL(&Trellis_MirrorMux);
-	bool const valid = Trellis_MirrorValid && ((_now - Trellis_MirrorTimestamp) < Trellis_MirrorTimeout);
+	bool valid = Trellis_MirrorValid;
+	age = _now - Trellis_MirrorTimestamp;
 	count = Trellis_MirrorCount;
+	if (valid && (age >= (Trellis_OverlayHold + neoTrellisOverlayFadeMs))) {
+		Trellis_MirrorValid = false;
+		valid = false;
+	}
 	if (valid) {
 		for (uint16_t i = 0; i < count; i++) {
 			mirror[i] = Trellis_MirrorFrame[i];
 		}
-	} else {
-		Trellis_MirrorValid = false;
 	}
 	portEXIT_CRITICAL(&Trellis_MirrorMux);
 
 	if (!valid) {
-		return false;
+		return 0;
 	}
 
 	for (uint8_t key = 0; key < NEO_TRELLIS_NUM_KEYS; key++) {
@@ -291,7 +307,11 @@ static bool Trellis_DrawOverlay(CRGB *_frame, const uint32_t _now) {
 	for (uint16_t i = 0; i < count; i++) {
 		_frame[Trellis_SpiralMap[i]] = mirror[i];
 	}
-	return true;
+
+	if (age <= Trellis_OverlayHold || neoTrellisOverlayFadeMs == 0) {
+		return 255;
+	}
+	return (uint8_t) (255u - (((age - Trellis_OverlayHold) * 255u) / neoTrellisOverlayFadeMs));
 }
 	#else
 void Trellis_MirrorFromLedTask(const CRGB *frame, const int16_t count, const LedAnimationType animation) {
@@ -300,6 +320,15 @@ void Trellis_MirrorFromLedTask(const CRGB *frame, const int16_t count, const Led
 	(void) animation;
 }
 	#endif
+
+// Blends _base towards _top; _ratio 0 => _base only, 255 => _top only
+static CRGB Trellis_Blend(const CRGB &_base, const CRGB &_top, const uint8_t _ratio) {
+	CRGB out;
+	out.r = (uint8_t) (_base.r + (((int16_t) _top.r - _base.r) * _ratio) / 255);
+	out.g = (uint8_t) (_base.g + (((int16_t) _top.g - _base.g) * _ratio) / 255);
+	out.b = (uint8_t) (_base.b + (((int16_t) _top.b - _base.b) * _ratio) / 255);
+	return out;
+}
 
 // Idle / playback / pause scene: every key keeps its fixed rainbow-hue, only brightness varies
 static void Trellis_DrawScene(CRGB *_frame, const uint32_t _now, const int16_t _activeKey) {
@@ -346,7 +375,7 @@ void Trellis_Cyclic(void) {
 		Cmd_Action(BUTTON_MATRIX_ACTIVE_LONG);
 	}
 
-	if (currentTimestamp - lastLedTimestamp < 50) {
+	if (currentTimestamp - lastLedTimestamp < neoTrellisLedIntervalMs) {
 		return;
 	}
 	lastLedTimestamp = currentTimestamp;
@@ -368,20 +397,24 @@ void Trellis_Cyclic(void) {
 
 	// Build the frame layer by layer (top layer wins)
 	CRGB frame[NEO_TRELLIS_NUM_KEYS];
-	bool overlayActive = false;
+	Trellis_DrawScene(frame, currentTimestamp, activeKey);
+	if (Trellis_HighlightKey >= 0) {
+		frame[Trellis_HighlightKey] = Trellis_KeyColor(Trellis_HighlightKey, 255);
+	}
+	if (Trellis_BlinkKey >= 0) {
+		bool const blinkOn = (((currentTimestamp - Trellis_BlinkStartTimestamp) / Trellis_BlinkInterval) % 2) == 0;
+		frame[Trellis_BlinkKey] = blinkOn ? CRGB(255, 0, 0) : CRGB(0, 0, 0);
+	}
 	#ifdef NEOTRELLIS_RING_OVERLAY
-	overlayActive = Trellis_DrawOverlay(frame, currentTimestamp);
-	#endif
-	if (!overlayActive) {
-		Trellis_DrawScene(frame, currentTimestamp, activeKey);
-		if (Trellis_HighlightKey >= 0) {
-			frame[Trellis_HighlightKey] = Trellis_KeyColor(Trellis_HighlightKey, 255);
-		}
-		if (Trellis_BlinkKey >= 0) {
-			bool const blinkOn = (((currentTimestamp - Trellis_BlinkStartTimestamp) / Trellis_BlinkInterval) % 2) == 0;
-			frame[Trellis_BlinkKey] = blinkOn ? CRGB(255, 0, 0) : CRGB(0, 0, 0);
+	// A transient ring-animation covers the pad while it is held, then cross-fades back into it
+	CRGB overlay[NEO_TRELLIS_NUM_KEYS];
+	uint8_t const overlayMix = Trellis_DrawOverlay(overlay, currentTimestamp);
+	if (overlayMix > 0) {
+		for (uint8_t key = 0; key < NEO_TRELLIS_NUM_KEYS; key++) {
+			frame[key] = Trellis_Blend(frame[key], overlay[key], overlayMix);
 		}
 	}
+	#endif
 
 	// Only push pixels that actually changed (keeps i2c-traffic low; audio has priority)
 	bool changed = false;
