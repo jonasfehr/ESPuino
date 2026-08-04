@@ -398,7 +398,7 @@ static void Trellis_DrawScene(CRGB *_frame, const uint32_t _now, const int16_t _
 			value = assigned ? Trellis_IdleValue(key, _now) : neoTrellisIdleUnassignedDim;
 		} else if (key == _activeKey) {
 			// Playing: pulse gently. Paused: static, but clearly brighter than the other keys.
-			value = paused ? neoTrellisPauseActiveBright : Trellis_Wave(_now, neoTrellisPulseMs, 80, 255);
+			value = paused ? neoTrellisPauseActiveBright : Trellis_Wave(_now, neoTrellisPulseMs, neoTrellisPulseFloor, 255);
 		} else {
 			value = assigned ? neoTrellisPlayOthersDim : 0;
 		}
