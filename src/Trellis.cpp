@@ -476,15 +476,24 @@ void Trellis_Cyclic(void) {
 		}
 	}
 
-	// Only push pixels that actually changed (keeps i2c-traffic low; audio has priority)
+	// Only push pixels that actually changed (keeps i2c-traffic low; audio has priority) and at most
+	// neoTrellisMaxWritesPerRefresh of them, so a full-frame change can't stall the main loop. The
+	// cursor makes the next refresh continue where this one stopped.
+	static uint8_t writeCursor = 0;
+	uint8_t const startCursor = writeCursor; // fixed for this pass; writeCursor is advanced below
+	uint8_t writesLeft = (neoTrellisMaxWritesPerRefresh == 0) ? NEO_TRELLIS_NUM_KEYS : neoTrellisMaxWritesPerRefresh;
 	bool changed = false;
-	for (uint8_t key = 0; key < NEO_TRELLIS_NUM_KEYS; key++) {
+
+	for (uint8_t i = 0; i < NEO_TRELLIS_NUM_KEYS && writesLeft > 0; i++) {
+		uint8_t const key = (uint8_t) ((startCursor + i) % NEO_TRELLIS_NUM_KEYS);
 		if (lastSentValid && lastSent[key].r == frame[key].r && lastSent[key].g == frame[key].g && lastSent[key].b == frame[key].b) {
 			continue;
 		}
 		Trellis_Device.pixels.setPixelColor(key, seesaw_NeoPixel::Color(frame[key].r, frame[key].g, frame[key].b));
 		lastSent[key] = frame[key];
+		writesLeft--;
 		changed = true;
+		writeCursor = (uint8_t) ((key + 1) % NEO_TRELLIS_NUM_KEYS);
 	}
 	lastSentValid = true;
 	if (changed) {

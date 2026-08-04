@@ -166,10 +166,13 @@
 
 		// Every changed pixel costs one i2c-transaction (plus one for show()), so a scene that changes
 		// many pixels at once floods the bus and makes the pad flicker. Refreshes where nothing changed
-		// are skipped entirely. Raise these two if you still see flickering, lower them for smoother
-		// fades.
-		constexpr uint16_t neoTrellisLedIntervalMs = 60;     // Min. time between two pad-refreshes (ms)
+		// are skipped entirely, which is why the idle- and playback-scenes (one moving pixel) can run
+		// at a high refresh-rate. To keep a full-frame change (ring-overlay) from blocking the main
+		// loop for ~15ms, at most neoTrellisMaxWritesPerRefresh pixels are pushed per refresh; the
+		// remaining ones follow on the next refreshes (round-robin, so no pixel starves).
+		constexpr uint16_t neoTrellisLedIntervalMs = 16;     // Min. time between two pad-refreshes (ms)
 		constexpr uint8_t neoTrellisBrightnessStep = 4;      // Brightness is quantized to this step (1 = off)
+		constexpr uint8_t neoTrellisMaxWritesPerRefresh = 4; // Max. pixels written per refresh (0 = unlimited)
 	#endif
 
 	#if defined(BUTTON_MATRIX_ENABLE) || defined(NEOTRELLIS_ENABLE)

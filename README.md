@@ -506,10 +506,13 @@ This requires `NEOPIXEL_ENABLE` to stay enabled (it provides the animation engin
 may remain unconnected. Set the LED count in the web interface to **12** (or 16) so the ring
 geometry matches the pad.
 
-Note on flickering: every changed pixel is a separate I2C transaction to the seesaw, so refreshing
-too often makes the pad flicker and steals bus time from the port expander. If you see flickering,
-raise `neoTrellisLedIntervalMs` (refresh interval) and/or `neoTrellisBrightnessStep` (brightness
-quantization - larger steps mean fewer pixels change per refresh); lower them for smoother fades.
+Note on I2C load: every changed pixel is a separate I2C transaction to the seesaw. Refreshes where
+nothing changed are skipped entirely, which is why the pad can run at `neoTrellisLedIntervalMs`
+(16 ms by default) even though the idle and playback scenes only ever move a single pixel. When a
+whole frame changes at once (a ring animation), at most `neoTrellisMaxWritesPerRefresh` pixels are
+pushed per refresh and the rest follow on the next ones, so the main loop is never blocked for a
+long burst - a full 16-pixel change completes within ~64 ms. If you still see flickering, raise the
+interval and/or `neoTrellisBrightnessStep` (brightness quantization).
 
 ### Audiobook mode
 
