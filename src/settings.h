@@ -134,9 +134,24 @@
 	//#define NEOTRELLIS_ENABLE
 	#ifdef NEOTRELLIS_ENABLE
 		constexpr uint8_t neoTrellisI2cAddress = 0x2E;    // I2C-address (0x2E is NeoTrellis-default; changeable via solder-jumpers A0..A4)
-		constexpr uint8_t neoTrellisBrightness = 60;      // Brightness of the NeoPixels (0..255)
+		constexpr uint8_t neoTrellisBrightness = 60;      // Overall brightness of the NeoPixels (0..255)
 		#define BUTTON_MATRIX_SIZE_X 4                    // NeoTrellis is 4x4 (multi-board-tiling not supported)
 		#define BUTTON_MATRIX_SIZE_Y 4
+
+		// Use the NeoTrellis as replacement for the Neopixel-ring: transient ring-animations (volume,
+		// shutdown-countdown, error/ok, battery, boot) are mirrored onto the 12 outer pixels; if the
+		// animation uses more than 12 LEDs, the 4 inner ones continue that spiral. Requires
+		// NEOPIXEL_ENABLE (the animation-engine); LED_PIN may stay unconnected. Set the LED-count in
+		// the webinterface to 12 (or 16) so the ring-geometry matches.
+		#define NEOTRELLIS_RING_OVERLAY
+
+		// Idle/playback-scene: every button keeps a fixed rainbow-hue (so content can be learned by
+		// color), only brightness changes.
+		constexpr uint16_t neoTrellisIdleBreathMs = 4000;    // Period of the idle "breathing" (ms)
+		constexpr uint16_t neoTrellisPulseMs = 2000;         // Period of the pulsing while playing (ms)
+		constexpr uint8_t neoTrellisIdleUnassignedDim = 8;   // Idle-glow of buttons without assignment (0 = off)
+		constexpr uint8_t neoTrellisPlayOthersDim = 26;      // Brightness of the other assigned buttons while playing (0 = off)
+		constexpr uint8_t neoTrellisPauseActiveBright = 153; // Brightness of the active button while paused (static, no pulsing)
 	#endif
 
 	#if defined(BUTTON_MATRIX_ENABLE) || defined(NEOTRELLIS_ENABLE)

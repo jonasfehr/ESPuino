@@ -32,13 +32,18 @@ hardware backends:
     (default next track, fires on release), long press (`intervalToLongPress`) =>
     `BUTTON_MATRIX_ACTIVE_LONG` (default first track, fires while held)
   - `f29db08` assigned press => immediate white flash until playback starts (1.5s timeout)
+  - `1b6b8d7` build fix: seesaw vendored into `lib/` (see below)
+  - *(latest)* NeoTrellis replaces the Neopixel ring: frame-renderer with layers, fixed rainbow hue
+    per key, idle breathing / playback pulse / static-brighter pause, ring overlay via spiral map,
+    press highlight now uses the key's own color at max brightness (instead of white)
 
 ## Key files
 
 | File | Role |
 |---|---|
 | `src/ButtonMatrix.cpp/.h` | PCA9555 matrix: press->virtual card, wake-press, active-button logic; id prefix macro `BUTTON_MATRIX_RFID_PREFIX` lives in the header (shared with Trellis) |
-| `src/Trellis.cpp/.h` | NeoTrellis: seesaw callbacks, LED state machine (blink > flash > playback color), active-button logic |
+| `src/Trellis.cpp/.h` | NeoTrellis: seesaw callbacks, active-button logic, frame-renderer (layers: ring-overlay > red blink > press highlight > scene), fixed hue per key, diff-based i2c writes |
+| `src/Led.cpp` | one hook call after `FastLED.show()` mirrors transient animation frames to the Trellis (`Trellis_MirrorFromLedTask`); no behavior change for real Neopixels |
 | `src/Port.cpp` | 2nd-PCA9555 driver (input-only, channels 200-215), chained/GPIO interrupt, PCAL9555A config, `Port_Exit` ordering (matrix read FIRST to clear chained INT before sleep) |
 | `src/settings.h` (+ `.sample`) | All feature flags; `BUTTON_MATRIX_ACTIVE_SHORT/LONG` shared by both backends |
 | `src/Web.cpp` | settings JSON `buttonMatrix{sizeX,sizeY[,intChannel]}` (GET ~line 1140, POST ~line 820) |

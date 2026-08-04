@@ -8,41 +8,45 @@
 	#include "AudioPlayer.h"
 	#include "ButtonMatrix.h" // BUTTON_MATRIX_RFID_PREFIX (NeoTrellis shares the virtual RFID-card id-scheme)
 	#include "Cmd.h"
+	#include "Led.h"
 	#include "Log.h"
 	#include "Queues.h"
 	#include "Rfid.h"
 	#include "System.h"
 
 	#include <Adafruit_NeoTrellis.h>
-	#include <FastLED.h> // Only used for CHSV -> CRGB conversion (same rainbow-hue as the Neopixel-ring)
+	#include <FastLED.h> // CHSV -> CRGB conversion (same rainbow-hues as the Neopixel-ring)
 	#include <Wire.h>
 
 	#ifdef BUTTON_MATRIX_ENABLE
 		#error "NEOTRELLIS_ENABLE and BUTTON_MATRIX_ENABLE are mutually exclusive - the NeoTrellis replaces the PCA9555-button-matrix"
 	#endif
 
-// Fallbacks if NEOPIXEL_ENABLE isn't compiled in (same values as the Neopixel-defaults)
-	#ifndef PROGRESS_HUE_START
-		#define PROGRESS_HUE_START 85
-	#endif
-	#ifndef PROGRESS_HUE_END
-		#define PROGRESS_HUE_END -1
-	#endif
-
 extern TwoWire i2cBusTwo;
 
 static Adafruit_NeoTrellis Trellis_Device(neoTrellisI2cAddress, &i2cBusTwo);
 static bool Trellis_Available = false;
-static int16_t Trellis_ActiveKey = -1; // Key (0..15) whose pixel is currently lit; -1 => all off
-static uint8_t Trellis_ActiveHue = 0;
-static int16_t Trellis_HueStart = PROGRESS_HUE_START; // Runtime-values (webinterface) win over defines,
-static int16_t Trellis_HueEnd = PROGRESS_HUE_END; // exactly like the Neopixel-ring does it
+
+// Which key holds which content is learned by color, so every key keeps a *fixed* hue
+constexpr uint8_t Trellis_HueStep = 256 / NEO_TRELLIS_NUM_KEYS;
+
+// Cached "this key has an RFID-assignment"-bitmask; refreshed cyclically so assignments made in the
+// webinterface become visible without a reboot
+static uint16_t Trellis_AssignedMask = 0;
+static uint32_t Trellis_AssignedRefreshTimestamp = 0;
+constexpr uint32_t Trellis_AssignedRefreshInterval = 5000; // ms
 
 // Short red blink of a pressed button that has no RFID-assignment yet ("something reacted"-feedback)
 static int16_t Trellis_BlinkKey = -1; // -1 => no blink active
 static uint32_t Trellis_BlinkStartTimestamp = 0;
 constexpr uint32_t Trellis_BlinkDuration = 600; // ms; with 150ms interval => two red flashes
 constexpr uint32_t Trellis_BlinkInterval = 150;
+
+// Press-highlight: a pressed *assigned* button is shown in its own color at full brightness right
+// away, bridging the latency until playback has started (SD-access, playlist-generation)
+static int16_t Trellis_HighlightKey = -1; // -1 => no highlight active
+static uint32_t Trellis_HighlightStartTimestamp = 0;
+constexpr uint32_t Trellis_HighlightTimeout = 1500; // ms (e.g. content not found => give up)
 
 // Pressing the *active* (currently playing) button doesn't restart its playlist; instead a short
 // press triggers BUTTON_MATRIX_ACTIVE_SHORT (on release) and a long press BUTTON_MATRIX_ACTIVE_LONG
@@ -51,14 +55,76 @@ static int16_t Trellis_PressedActiveKey = -1; // -1 => active button currently n
 static uint32_t Trellis_PressStartTimestamp = 0;
 static bool Trellis_LongPressFired = false;
 
-// White flash of a pressed *assigned* button: lights up immediately to bridge the latency until
-// playback has started (SD-access, playlist-generation); replaced by the normal playback-color as
-// soon as the button becomes the active one, or cleared after a timeout (e.g. content not found)
-static int16_t Trellis_FlashKey = -1; // -1 => no flash active
-static uint32_t Trellis_FlashStartTimestamp = 0;
-constexpr uint32_t Trellis_FlashTimeout = 1500; // ms
+	#ifdef NEOTRELLIS_RING_OVERLAY
+// Frame mirrored from Led_Task (transient animations: volume, shutdown, error/ok, battery, ...).
+// Written in Led-task-context, consumed in Trellis_Cyclic() (loop-task) - hence the critical section.
+static portMUX_TYPE Trellis_MirrorMux = portMUX_INITIALIZER_UNLOCKED;
+static CRGB Trellis_MirrorFrame[NEO_TRELLIS_NUM_KEYS];
+static uint16_t Trellis_MirrorCount = 0;
+static uint32_t Trellis_MirrorTimestamp = 0;
+static bool Trellis_MirrorValid = false;
+constexpr uint32_t Trellis_MirrorTimeout = 500; // ms without a new frame => overlay ends
+
+// The 12 outer pixels replace the Neopixel-ring (clockwise, starting top-left); the 4 inner ones
+// continue that spiral, so ring-animations with more than 12 LEDs still look right:
+//   0  1  2  3
+//   4  5  6  7      outer ring: 0,1,2,3 -> 7,11,15 -> 14,13,12 -> 8,4
+//   8  9 10 11      inner square (continuing clockwise): 5,6,10,9
+//  12 13 14 15
+static constexpr uint8_t Trellis_SpiralMap[NEO_TRELLIS_NUM_KEYS] = {
+	0, 1, 2, 3, // top row (left -> right)
+	7, 11, 15, // right column (top -> bottom)
+	14, 13, 12, // bottom row (right -> left)
+	8, 4, // left column (bottom -> top)
+	5, 6, 10, 9 // inner square, continuing the spiral
+};
+
+// The map has to be a permutation of 0..15 whose first 12 entries are exactly the outer ring,
+// otherwise ring-animations would be drawn wrongly (or a pixel would be written twice)
+static constexpr bool Trellis_SpiralMapIsValid(void) {
+	uint16_t seen = 0;
+	for (uint8_t i = 0; i < NEO_TRELLIS_NUM_KEYS; i++) {
+		uint8_t const key = Trellis_SpiralMap[i];
+		if (key >= NEO_TRELLIS_NUM_KEYS || (seen & (1u << key))) {
+			return false;
+		}
+		seen |= (1u << key);
+		bool const isInnerPixel = (key == 5 || key == 6 || key == 9 || key == 10);
+		if (isInnerPixel != (i >= 12)) {
+			return false;
+		}
+	}
+	return true;
+}
+static_assert(Trellis_SpiralMapIsValid(), "Trellis_SpiralMap must be a permutation of 0..15 with the four inner pixels last");
+	#endif
 
 static int16_t Trellis_GetActiveKey(void);
+
+// Fixed rainbow color of a key at the given brightness
+static CRGB Trellis_KeyColor(const uint8_t _key, const uint8_t _value) {
+	return CHSV(_key * Trellis_HueStep, 255, _value);
+}
+
+// Triangle wave between _min and _max with the given period (used for breathing/pulsing)
+static uint8_t Trellis_Wave(const uint32_t _now, const uint16_t _periodMs, const uint8_t _min, const uint8_t _max) {
+	uint32_t const half = _periodMs / 2;
+	uint32_t const phase = _now % _periodMs;
+	uint32_t const ratio = (phase < half) ? (phase * 255u / half) : (255u - ((phase - half) * 255u / half));
+	return _min + (uint8_t) (((uint32_t) (_max - _min) * ratio) / 255u);
+}
+
+static void Trellis_RefreshAssignedMask(void) {
+	uint16_t mask = 0;
+	for (uint8_t key = 0; key < NEO_TRELLIS_NUM_KEYS; key++) {
+		char rfidId[cardIdStringSize];
+		snprintf(rfidId, sizeof(rfidId), BUTTON_MATRIX_RFID_PREFIX "%02u%02u", (unsigned) ((key % BUTTON_MATRIX_SIZE_X) + 1u), (unsigned) ((key / BUTTON_MATRIX_SIZE_X) + 1u));
+		if (gPrefsRfid.isKey(rfidId)) {
+			mask |= (1u << key);
+		}
+	}
+	Trellis_AssignedMask = mask;
+}
 
 // Called by Trellis_Device.read() for every key-event
 static TrellisCallback Trellis_KeyCallback(keyEvent evt) {
@@ -104,12 +170,8 @@ static TrellisCallback Trellis_KeyCallback(keyEvent evt) {
 		Trellis_BlinkKey = evt.bit.NUM;
 		Trellis_BlinkStartTimestamp = millis();
 	} else {
-		// Assigned button: flash its pixel white right away as immediate feedback (playback-start
-		// takes a moment); the normal playback-color takes over once the card is actually playing
-		Trellis_FlashKey = evt.bit.NUM;
-		Trellis_FlashStartTimestamp = millis();
-		Trellis_Device.pixels.setPixelColor(evt.bit.NUM, seesaw_NeoPixel::Color(255, 255, 255));
-		Trellis_Device.pixels.show();
+		Trellis_HighlightKey = evt.bit.NUM;
+		Trellis_HighlightStartTimestamp = millis();
 	}
 
 	xQueueSend(gRfidCardQueue, rfidId, 0);
@@ -125,9 +187,6 @@ void Trellis_Init(void) {
 	Trellis_Available = true;
 	Log_Println(neoTrellisFound, LOGLEVEL_NOTICE);
 
-	Trellis_HueStart = gPrefsSettings.getShort("hueStart", PROGRESS_HUE_START);
-	Trellis_HueEnd = gPrefsSettings.getShort("hueEnd", PROGRESS_HUE_END);
-
 	Trellis_Device.pixels.setBrightness(neoTrellisBrightness);
 	for (uint8_t key = 0; key < NEO_TRELLIS_NUM_KEYS; key++) {
 		Trellis_Device.activateKey(key, SEESAW_KEYPAD_EDGE_RISING);
@@ -136,6 +195,9 @@ void Trellis_Init(void) {
 		Trellis_Device.pixels.setPixelColor(key, 0);
 	}
 	Trellis_Device.pixels.show();
+
+	Trellis_RefreshAssignedMask();
+	Trellis_AssignedRefreshTimestamp = millis();
 }
 
 // Returns the key (0..15) of the virtual matrix-RFID-card that is currently playing, or -1
@@ -157,6 +219,110 @@ static int16_t Trellis_GetActiveKey(void) {
 	return (y - 1) * BUTTON_MATRIX_SIZE_X + (x - 1);
 }
 
+	#ifdef NEOTRELLIS_RING_OVERLAY
+// Only transient animations are mirrored; idle/playback/pause are the NeoTrellis' own scenes
+static bool Trellis_IsMirroredAnimation(const LedAnimationType _animation) {
+	switch (_animation) {
+		case LedAnimationType::Boot:
+		case LedAnimationType::Shutdown:
+		case LedAnimationType::Error:
+		case LedAnimationType::Ok:
+		case LedAnimationType::Volume:
+		case LedAnimationType::VoltageWarning:
+		case LedAnimationType::BatteryMeasurement:
+		case LedAnimationType::Rewind:
+		case LedAnimationType::Busy:
+			return true;
+
+		default:
+			return false;
+	}
+}
+
+void Trellis_MirrorFromLedTask(const CRGB *frame, const int16_t count, const LedAnimationType animation) {
+	if (!Trellis_Available || frame == nullptr || count <= 0 || !Trellis_IsMirroredAnimation(animation)) {
+		return;
+	}
+
+	// Copy at most as many source-pixels as we can map (larger rings get sampled down below)
+	uint16_t const copyCount = (count < NEO_TRELLIS_NUM_KEYS) ? (uint16_t) count : NEO_TRELLIS_NUM_KEYS;
+	CRGB scaled[NEO_TRELLIS_NUM_KEYS];
+	for (uint16_t i = 0; i < copyCount; i++) {
+		uint16_t const src = (count <= NEO_TRELLIS_NUM_KEYS) ? i : (uint16_t) (((uint32_t) i * count) / NEO_TRELLIS_NUM_KEYS);
+		scaled[i] = frame[src];
+	}
+
+	uint32_t const now = millis();
+
+	portENTER_CRITICAL(&Trellis_MirrorMux);
+	for (uint16_t i = 0; i < copyCount; i++) {
+		Trellis_MirrorFrame[i] = scaled[i];
+	}
+	Trellis_MirrorCount = copyCount;
+	Trellis_MirrorTimestamp = now;
+	Trellis_MirrorValid = true;
+	portEXIT_CRITICAL(&Trellis_MirrorMux);
+}
+
+// Draws the mirrored ring-frame as spiral; returns false if no recent frame is available
+static bool Trellis_DrawOverlay(CRGB *_frame, const uint32_t _now) {
+	CRGB mirror[NEO_TRELLIS_NUM_KEYS];
+	uint16_t count;
+
+	portENTER_CRITICAL(&Trellis_MirrorMux);
+	bool const valid = Trellis_MirrorValid && ((_now - Trellis_MirrorTimestamp) < Trellis_MirrorTimeout);
+	count = Trellis_MirrorCount;
+	if (valid) {
+		for (uint16_t i = 0; i < count; i++) {
+			mirror[i] = Trellis_MirrorFrame[i];
+		}
+	} else {
+		Trellis_MirrorValid = false;
+	}
+	portEXIT_CRITICAL(&Trellis_MirrorMux);
+
+	if (!valid) {
+		return false;
+	}
+
+	for (uint8_t key = 0; key < NEO_TRELLIS_NUM_KEYS; key++) {
+		_frame[key] = CRGB(0, 0, 0);
+	}
+	for (uint16_t i = 0; i < count; i++) {
+		_frame[Trellis_SpiralMap[i]] = mirror[i];
+	}
+	return true;
+}
+	#else
+void Trellis_MirrorFromLedTask(const CRGB *frame, const int16_t count, const LedAnimationType animation) {
+	(void) frame;
+	(void) count;
+	(void) animation;
+}
+	#endif
+
+// Idle / playback / pause scene: every key keeps its fixed rainbow-hue, only brightness varies
+static void Trellis_DrawScene(CRGB *_frame, const uint32_t _now, const int16_t _activeKey) {
+	bool const paused = gPlayProperties.pausePlay;
+
+	for (uint8_t key = 0; key < NEO_TRELLIS_NUM_KEYS; key++) {
+		bool const assigned = (Trellis_AssignedMask & (1u << key)) != 0;
+		uint8_t value;
+
+		if (_activeKey < 0) {
+			// Idle: assigned keys breathe in full range, unassigned ones just glow faintly
+			value = assigned ? Trellis_Wave(_now, neoTrellisIdleBreathMs, 40, 255) : neoTrellisIdleUnassignedDim;
+		} else if (key == _activeKey) {
+			// Playing: pulse gently. Paused: static, but clearly brighter than the other keys.
+			value = paused ? neoTrellisPauseActiveBright : Trellis_Wave(_now, neoTrellisPulseMs, 80, 255);
+		} else {
+			value = assigned ? neoTrellisPlayOthersDim : 0;
+		}
+
+		_frame[key] = (value > 0) ? Trellis_KeyColor(key, value) : CRGB(0, 0, 0);
+	}
+}
+
 void Trellis_Cyclic(void) {
 	if (!Trellis_Available) {
 		return;
@@ -164,6 +330,8 @@ void Trellis_Cyclic(void) {
 
 	static uint32_t lastReadTimestamp = 0;
 	static uint32_t lastLedTimestamp = 0;
+	static CRGB lastSent[NEO_TRELLIS_NUM_KEYS];
+	static bool lastSentValid = false;
 	uint32_t const currentTimestamp = millis();
 
 	// Process key-events (seesaw buffers them; ~20ms cadence as recommended by Adafruit)
@@ -178,63 +346,57 @@ void Trellis_Cyclic(void) {
 		Cmd_Action(BUTTON_MATRIX_ACTIVE_LONG);
 	}
 
-	// Red blink of an unassigned button takes precedence over the normal LED-update
-	if (Trellis_BlinkKey >= 0) {
-		static int8_t lastBlinkPhase = -1;
-		uint32_t const elapsed = currentTimestamp - Trellis_BlinkStartTimestamp;
-		if (elapsed >= Trellis_BlinkDuration) {
-			Trellis_BlinkKey = -1;
-			lastBlinkPhase = -1;
-			Trellis_ActiveKey = -2; // force full redraw below (clears the blink-pixel again)
-		} else {
-			int8_t const blinkPhase = (elapsed / Trellis_BlinkInterval) % 2; // 0 => red, 1 => off
-			if (blinkPhase != lastBlinkPhase) {
-				lastBlinkPhase = blinkPhase;
-				Trellis_Device.pixels.setPixelColor(Trellis_BlinkKey, (blinkPhase == 0) ? seesaw_NeoPixel::Color(255, 0, 0) : 0);
-				Trellis_Device.pixels.show();
-			}
-			return;
-		}
-	}
-
-	// White press-flash: keep the pixel lit until the pressed card is actually playing (then the
-	// normal update below takes over) or until the timeout elapsed (e.g. content not found)
-	if (Trellis_FlashKey >= 0) {
-		if (Trellis_GetActiveKey() == Trellis_FlashKey || (currentTimestamp - Trellis_FlashStartTimestamp) >= Trellis_FlashTimeout) {
-			Trellis_FlashKey = -1;
-			Trellis_ActiveKey = -2; // force full redraw below (clears the flash-pixel or recolors it)
-		} else {
-			return;
-		}
-	}
-
-	// Update LED: only the active button is lit; color follows playback-position (hueStart -> hueEnd)
-	if (currentTimestamp - lastLedTimestamp < 250) {
+	if (currentTimestamp - lastLedTimestamp < 50) {
 		return;
 	}
 	lastLedTimestamp = currentTimestamp;
 
-	int16_t const activeKey = Trellis_GetActiveKey();
-	uint8_t const hue = (uint8_t) (Trellis_HueStart + (((float) Trellis_HueEnd - (float) Trellis_HueStart) / 100.0f) * gPlayProperties.currentRelPos);
-
-	if (activeKey == Trellis_ActiveKey && (activeKey < 0 || hue == Trellis_ActiveHue)) {
-		return; // nothing changed
+	if (currentTimestamp - Trellis_AssignedRefreshTimestamp >= Trellis_AssignedRefreshInterval) {
+		Trellis_AssignedRefreshTimestamp = currentTimestamp;
+		Trellis_RefreshAssignedMask();
 	}
 
-	if (activeKey != Trellis_ActiveKey) {
-		// On change: clear all pixels first, then light only the active one
-		for (uint8_t key = 0; key < NEO_TRELLIS_NUM_KEYS; key++) {
-			Trellis_Device.pixels.setPixelColor(key, 0);
+	int16_t const activeKey = Trellis_GetActiveKey();
+
+	// Expire the press-highlight once its content actually plays (or it never started)
+	if (Trellis_HighlightKey >= 0 && (activeKey == Trellis_HighlightKey || (currentTimestamp - Trellis_HighlightStartTimestamp) >= Trellis_HighlightTimeout)) {
+		Trellis_HighlightKey = -1;
+	}
+	if (Trellis_BlinkKey >= 0 && (currentTimestamp - Trellis_BlinkStartTimestamp) >= Trellis_BlinkDuration) {
+		Trellis_BlinkKey = -1;
+	}
+
+	// Build the frame layer by layer (top layer wins)
+	CRGB frame[NEO_TRELLIS_NUM_KEYS];
+	bool overlayActive = false;
+	#ifdef NEOTRELLIS_RING_OVERLAY
+	overlayActive = Trellis_DrawOverlay(frame, currentTimestamp);
+	#endif
+	if (!overlayActive) {
+		Trellis_DrawScene(frame, currentTimestamp, activeKey);
+		if (Trellis_HighlightKey >= 0) {
+			frame[Trellis_HighlightKey] = Trellis_KeyColor(Trellis_HighlightKey, 255);
+		}
+		if (Trellis_BlinkKey >= 0) {
+			bool const blinkOn = (((currentTimestamp - Trellis_BlinkStartTimestamp) / Trellis_BlinkInterval) % 2) == 0;
+			frame[Trellis_BlinkKey] = blinkOn ? CRGB(255, 0, 0) : CRGB(0, 0, 0);
 		}
 	}
-	if (activeKey >= 0) {
-		CRGB const rgb = CHSV(hue, 255, 255); // same rainbow-conversion as setHue() on the Neopixel-ring
-		Trellis_Device.pixels.setPixelColor(activeKey, seesaw_NeoPixel::Color(rgb.r, rgb.g, rgb.b));
-	}
-	Trellis_Device.pixels.show();
 
-	Trellis_ActiveKey = activeKey;
-	Trellis_ActiveHue = hue;
+	// Only push pixels that actually changed (keeps i2c-traffic low; audio has priority)
+	bool changed = false;
+	for (uint8_t key = 0; key < NEO_TRELLIS_NUM_KEYS; key++) {
+		if (lastSentValid && lastSent[key].r == frame[key].r && lastSent[key].g == frame[key].g && lastSent[key].b == frame[key].b) {
+			continue;
+		}
+		Trellis_Device.pixels.setPixelColor(key, seesaw_NeoPixel::Color(frame[key].r, frame[key].g, frame[key].b));
+		lastSent[key] = frame[key];
+		changed = true;
+	}
+	lastSentValid = true;
+	if (changed) {
+		Trellis_Device.pixels.show();
+	}
 }
 
 // Blank all pixels (called before deepsleep/restart)
@@ -258,6 +420,12 @@ void Trellis_Cyclic(void) {
 }
 
 void Trellis_Exit(void) {
+}
+
+void Trellis_MirrorFromLedTask(const CRGB *frame, const int16_t count, const LedAnimationType animation) {
+	(void) frame;
+	(void) count;
+	(void) animation;
 }
 
 #endif

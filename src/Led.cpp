@@ -12,6 +12,7 @@
 #include "Port.h"
 #include "Queues.h"
 #include "System.h"
+#include "Trellis.h"
 #include "Wlan.h"
 
 #include <WiFi.h>
@@ -590,6 +591,10 @@ static void Led_Task(void *parameter) {
 				animationTimer = ret.animationDelay;
 				if (ret.animationRefresh) {
 					FastLED.show();
+					// Mirror transient animations onto an (optional) NeoTrellis used as ring-replacement.
+					// The buffer is unscaled here (FastLED applies its brightness at show()-time), so the
+					// NeoTrellis keeps its own brightness-setting. No-op without NEOTRELLIS_RING_OVERLAY.
+					Trellis_MirrorFromLedTask(leds, numIndicatorLeds, activeAnimation);
 				}
 			}
 		} else {

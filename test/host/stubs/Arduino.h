@@ -41,7 +41,15 @@ void digitalWrite(uint8_t pin, uint8_t val);
 void attachInterrupt(uint8_t pin, void (*isr)(), int mode);
 void detachInterrupt(uint8_t pin);
 
-// freertos
+// freertos / esp32 critical sections
+typedef struct {
+	int dummy;
+} portMUX_TYPE;
+#define portMUX_INITIALIZER_UNLOCKED \
+	{ 0 }
+#define portENTER_CRITICAL(mux) ((void) (mux))
+#define portEXIT_CRITICAL(mux)	((void) (mux))
+
 typedef void *QueueHandle_t;
 typedef void *SemaphoreHandle_t;
 typedef int BaseType_t;

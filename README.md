@@ -468,16 +468,34 @@ As an alternative to the PCA9555-based matrix, an
 [Adafruit NeoTrellis](https://learn.adafruit.com/adafruit-neotrellis) (4x4 silicone buttons with
 NeoPixels, seesaw-driven via I2C, default address `0x2E`) can be used: enable `NEOTRELLIS_ENABLE`
 instead of `BUTTON_MATRIX_ENABLE` (mutually exclusive). Buttons trigger the same virtual RFID cards
-(`90010000XXYY`) and are assigned the same way in the web interface. Additionally the NeoPixels
-give visual feedback: while a button's content is playing, its pixel is lit and the color follows
-the playback position with the same hue range as the Neopixel ring (`hueStart`/`hueEnd`, including
-the values configured in the web interface); on every change all pixels are cleared and only the
-active one is lit. Pressing an assigned button flashes its pixel white immediately as feedback
-until playback has actually started; pressing a button that has no assignment yet blinks its pixel
-red shortly (the id still gets pushed to the web interface's assignment form). Brightness is set
-via `neoTrellisBrightness`. The NeoTrellis connects to the
+(`90010000XXYY`) and are assigned the same way in the web interface. The NeoTrellis connects to the
 same I2C bus as the port expander/RFID reader (3.3 V, SDA, SCL, GND). Wakeup from deepsleep is not
-supported for the NeoTrellis.
+supported for the NeoTrellis. Overall brightness is set via `neoTrellisBrightness`.
+
+**Every button keeps a fixed rainbow hue** (position on the color wheel = position on the pad), so
+content can be recognized by color; only the brightness changes:
+
+- **Idle**: assigned buttons slowly breathe in their color, unassigned ones only glow faintly
+  (`neoTrellisIdleBreathMs`, `neoTrellisIdleUnassignedDim`).
+- **Playing**: the active button pulses gently (`neoTrellisPulseMs`), the other assigned buttons
+  stay dimly visible (`neoTrellisPlayOthersDim`).
+- **Paused**: the active button stops pulsing and stays static, clearly brighter than the rest
+  (`neoTrellisPauseActiveBright`).
+- **Press feedback**: an assigned button lights up in its own color at full brightness right away
+  (bridging the delay until playback starts); a button without an assignment blinks red twice (its
+  id still gets pushed to the web interface's assignment form).
+
+##### NeoTrellis as Neopixel-ring replacement
+
+With `NEOTRELLIS_RING_OVERLAY` the NeoTrellis also replaces the Neopixel ring: transient ring
+animations (volume, shutdown countdown, error/ok, battery, boot) are mirrored onto the **12 outer
+pixels**, arranged as a ring (clockwise, starting top left); if an animation uses more than 12
+LEDs, the **4 inner pixels continue that spiral**. Idle, playback and pause are *not* mirrored -
+there the NeoTrellis shows its own scenes described above.
+
+This requires `NEOPIXEL_ENABLE` to stay enabled (it provides the animation engine), but `LED_PIN`
+may remain unconnected. Set the LED count in the web interface to **12** (or 16) so the ring
+geometry matches the pad.
 
 ### Audiobook mode
 
