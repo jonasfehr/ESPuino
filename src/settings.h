@@ -149,17 +149,28 @@
 
 		// Idle/playback-scene: every button keeps a fixed rainbow-hue (so content can be learned by
 		// color), only brightness changes.
-		constexpr uint16_t neoTrellisIdleBreathMs = 4000;    // Period of the idle "breathing" (ms)
+		// Idle-pattern: with NEOTRELLIS_IDLE_DIP single random buttons briefly dip in brightness
+		// ("winking") while all others stay put - that keeps the pad alive while touching only one
+		// pixel at a time. Comment it out to let all assigned buttons breathe in sync instead
+		// (prettier, but every refresh rewrites every pixel).
+		#define NEOTRELLIS_IDLE_DIP
+		constexpr uint8_t neoTrellisIdleBaseBright = 255;      // Steady idle-brightness of assigned buttons
+		constexpr uint8_t neoTrellisDipFloor = 60;             // Brightness at the deepest point of a dip
+		constexpr uint16_t neoTrellisDipDurationMs = 700;      // Duration of one dip (ms)
+		constexpr uint16_t neoTrellisDipMinIntervalMs = 500;   // Shortest pause between two dips (ms)
+		constexpr uint16_t neoTrellisDipMaxIntervalMs = 3000;  // Longest pause between two dips (ms)
+		constexpr uint16_t neoTrellisIdleBreathMs = 4000;    // Period of the idle "breathing" (ms, only without NEOTRELLIS_IDLE_DIP)
 		constexpr uint16_t neoTrellisPulseMs = 2000;         // Period of the pulsing while playing (ms)
 		constexpr uint8_t neoTrellisIdleUnassignedDim = 8;   // Idle-glow of buttons without assignment (0 = off)
 		constexpr uint8_t neoTrellisPlayOthersDim = 26;      // Brightness of the other assigned buttons while playing (0 = off)
 		constexpr uint8_t neoTrellisPauseActiveBright = 153; // Brightness of the active button while paused (static, no pulsing)
 
-		// Every changed pixel costs one i2c-transaction, so updating too often makes the LEDs flicker
-		// (and steals bus-time from the port-expander). Raise the interval / the quantization if you
-		// still see flickering, lower them for smoother fades.
-		constexpr uint16_t neoTrellisLedIntervalMs = 100;    // Min. time between two pad-refreshes (ms)
-		constexpr uint8_t neoTrellisBrightnessStep = 8;      // Brightness is quantized to this step (1 = off)
+		// Every changed pixel costs one i2c-transaction (plus one for show()), so a scene that changes
+		// many pixels at once floods the bus and makes the pad flicker. Refreshes where nothing changed
+		// are skipped entirely. Raise these two if you still see flickering, lower them for smoother
+		// fades.
+		constexpr uint16_t neoTrellisLedIntervalMs = 60;     // Min. time between two pad-refreshes (ms)
+		constexpr uint8_t neoTrellisBrightnessStep = 4;      // Brightness is quantized to this step (1 = off)
 	#endif
 
 	#if defined(BUTTON_MATRIX_ENABLE) || defined(NEOTRELLIS_ENABLE)

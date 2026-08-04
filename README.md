@@ -475,8 +475,12 @@ supported for the NeoTrellis. Overall brightness is set via `neoTrellisBrightnes
 **Every button keeps a fixed rainbow hue** (position on the color wheel = position on the pad), so
 content can be recognized by color; only the brightness changes:
 
-- **Idle**: assigned buttons slowly breathe in their color, unassigned ones only glow faintly
-  (`neoTrellisIdleBreathMs`, `neoTrellisIdleUnassignedDim`).
+- **Idle**: assigned buttons stand still and single random ones briefly dip in brightness
+  ("winking"), unassigned ones only glow faintly (`neoTrellisDipDurationMs`,
+  `neoTrellisDipMinIntervalMs`/`neoTrellisDipMaxIntervalMs`, `neoTrellisDipFloor`,
+  `neoTrellisIdleUnassignedDim`). Because only one pixel changes at a time - and nothing at all
+  between two dips - this needs roughly a tenth of the I2C traffic of a synchronous breathing.
+  Comment out `NEOTRELLIS_IDLE_DIP` to get the breathing instead (`neoTrellisIdleBreathMs`).
 - **Playing**: the active button pulses gently (`neoTrellisPulseMs`), the other assigned buttons
   stay dimly visible (`neoTrellisPlayOthersDim`).
 - **Paused**: the active button stops pulsing and stays static, clearly brighter than the rest

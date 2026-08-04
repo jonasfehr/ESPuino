@@ -48,6 +48,15 @@ static int16_t Trellis_HighlightKey = -1; // -1 => no highlight active
 static uint32_t Trellis_HighlightStartTimestamp = 0;
 constexpr uint32_t Trellis_HighlightTimeout = 1500; // ms (e.g. content not found => give up)
 
+	#ifdef NEOTRELLIS_IDLE_DIP
+// Idle-pattern: instead of breathing all buttons in sync (which rewrites every pixel on every
+// refresh), single random buttons briefly dip in brightness. Only one pixel changes at a time and
+// between two dips nothing is written at all.
+static int16_t Trellis_DipKey = -1; // -1 => currently no dip
+static uint32_t Trellis_DipStartTimestamp = 0;
+static uint32_t Trellis_NextDipTimestamp = 0;
+	#endif
+
 // Pressing the *active* (currently playing) button doesn't restart its playlist; instead a short
 // press triggers BUTTON_MATRIX_ACTIVE_SHORT (on release) and a long press BUTTON_MATRIX_ACTIVE_LONG
 // (after intervalToLongPress while still pressed) - see settings.h
@@ -330,6 +339,66 @@ static CRGB Trellis_Blend(const CRGB &_base, const CRGB &_top, const uint8_t _ra
 	return out;
 }
 
+	#ifdef NEOTRELLIS_IDLE_DIP
+// Advances the dip-state-machine: ends a running dip and schedules the next one on a random key
+static void Trellis_UpdateIdleDip(const uint32_t _now) {
+	if (Trellis_DipKey >= 0) {
+		if ((_now - Trellis_DipStartTimestamp) >= neoTrellisDipDurationMs) {
+			Trellis_DipKey = -1;
+			Trellis_NextDipTimestamp = _now + neoTrellisDipMinIntervalMs + (uint32_t) (rand() % (neoTrellisDipMaxIntervalMs - neoTrellisDipMinIntervalMs + 1));
+		}
+		return;
+	}
+
+	if ((int32_t) (_now - Trellis_NextDipTimestamp) < 0) {
+		return; // still waiting for the next dip
+	}
+
+	// Only assigned buttons wink - an empty pad stays calm
+	uint8_t const assignedCount = __builtin_popcount(Trellis_AssignedMask);
+	if (assignedCount == 0) {
+		Trellis_NextDipTimestamp = _now + neoTrellisDipMinIntervalMs;
+		return;
+	}
+
+	uint8_t nth = (uint8_t) (rand() % assignedCount);
+	for (uint8_t key = 0; key < NEO_TRELLIS_NUM_KEYS; key++) {
+		if (!(Trellis_AssignedMask & (1u << key))) {
+			continue;
+		}
+		if (nth == 0) {
+			Trellis_DipKey = key;
+			Trellis_DipStartTimestamp = _now;
+			break;
+		}
+		nth--;
+	}
+}
+
+// Brightness of an assigned button in idle: steady, except while it is dipping
+static uint8_t Trellis_IdleValue(const uint8_t _key, const uint32_t _now) {
+	if (_key != Trellis_DipKey) {
+		return neoTrellisIdleBaseBright;
+	}
+
+	uint32_t const elapsed = _now - Trellis_DipStartTimestamp;
+	if (elapsed >= neoTrellisDipDurationMs) {
+		return neoTrellisIdleBaseBright;
+	}
+
+	// Down to neoTrellisDipFloor and back up again
+	uint32_t const half = neoTrellisDipDurationMs / 2;
+	uint32_t const ratio = (elapsed < half) ? (elapsed * 255u / half) : (255u - ((elapsed - half) * 255u / half));
+	return (uint8_t) (neoTrellisIdleBaseBright - (((uint32_t) (neoTrellisIdleBaseBright - neoTrellisDipFloor) * ratio) / 255u));
+}
+	#else
+// Alternative idle-pattern: all assigned buttons breathe in sync
+static uint8_t Trellis_IdleValue(const uint8_t _key, const uint32_t _now) {
+	(void) _key;
+	return Trellis_Wave(_now, neoTrellisIdleBreathMs, 40, 255);
+}
+	#endif
+
 // Idle / playback / pause scene: every key keeps its fixed rainbow-hue, only brightness varies
 static void Trellis_DrawScene(CRGB *_frame, const uint32_t _now, const int16_t _activeKey) {
 	bool const paused = gPlayProperties.pausePlay;
@@ -339,8 +408,8 @@ static void Trellis_DrawScene(CRGB *_frame, const uint32_t _now, const int16_t _
 		uint8_t value;
 
 		if (_activeKey < 0) {
-			// Idle: assigned keys breathe in full range, unassigned ones just glow faintly
-			value = assigned ? Trellis_Wave(_now, neoTrellisIdleBreathMs, 40, 255) : neoTrellisIdleUnassignedDim;
+			// Idle: assigned keys show the idle-pattern, unassigned ones just glow faintly
+			value = assigned ? Trellis_IdleValue(key, _now) : neoTrellisIdleUnassignedDim;
 		} else if (key == _activeKey) {
 			// Playing: pulse gently. Paused: static, but clearly brighter than the other keys.
 			value = paused ? neoTrellisPauseActiveBright : Trellis_Wave(_now, neoTrellisPulseMs, 80, 255);
@@ -386,6 +455,14 @@ void Trellis_Cyclic(void) {
 	}
 
 	int16_t const activeKey = Trellis_GetActiveKey();
+
+	#ifdef NEOTRELLIS_IDLE_DIP
+	if (activeKey < 0) {
+		Trellis_UpdateIdleDip(currentTimestamp);
+	} else {
+		Trellis_DipKey = -1;
+	}
+	#endif
 
 	// Expire the press-highlight once its content actually plays (or it never started)
 	if (Trellis_HighlightKey >= 0 && (activeKey == Trellis_HighlightKey || (currentTimestamp - Trellis_HighlightStartTimestamp) >= Trellis_HighlightTimeout)) {

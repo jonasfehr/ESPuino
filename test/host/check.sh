@@ -41,6 +41,16 @@ check -DHAL=6 -DBUTTON_MATRIX_ENABLE -DBUTTON_MATRIX_PCAL9555A
 check -DHAL=6 -DNEOTRELLIS_ENABLE
 check -DHAL=4 -DNEOTRELLIS_ENABLE # NeoTrellis works without the first port-expander
 
+# The alternative idle-pattern (breathing instead of random dips) has to keep compiling, too.
+# It is selected by a #define in settings.h, so this needs a patched copy of the sources.
+TMPSRC=$(mktemp -d)
+trap 'rm -rf "$TMPSRC"' EXIT
+cp -R src "$TMPSRC/src"
+sed -i.bak 's|^\([[:space:]]*\)#define NEOTRELLIS_IDLE_DIP|\1//#define NEOTRELLIS_IDLE_DIP|' "$TMPSRC/src/settings.h"
+echo "== -DHAL=6 -DNEOTRELLIS_ENABLE (idle-pattern: breathing)"
+g++ -std=c++17 -fsyntax-only -Wall -Wextra -Werror -Ilib/Adafruit_seesaw/src -I"$STUBS" -I"$TMPSRC/src" \
+	-DHAL=6 -DNEOTRELLIS_ENABLE "$TMPSRC/src/Trellis.cpp"
+
 # Invalid combinations must be rejected at compile-time
 expect_error "mutually exclusive" src/Port.cpp -DHAL=6 -DBUTTON_MATRIX_ENABLE -DBM_INTERRUPT_PIN=5
 expect_error "mutually exclusive" src/Trellis.cpp -DHAL=6 -DNEOTRELLIS_ENABLE -DBUTTON_MATRIX_ENABLE
