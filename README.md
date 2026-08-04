@@ -498,8 +498,9 @@ LEDs, the **4 inner pixels continue that spiral**. Idle, playback and pause are 
 there the NeoTrellis shows its own scenes described above.
 
 The last transient frame is held for `neoTrellisOverlayHoldMs` (1.5 s by default, at least 500 ms)
-and then cross-fades back into the pad scene over `neoTrellisOverlayFadeMs`, so short animations
-(a single volume step, for example) stay readable instead of flashing by.
+so short animations (a single volume step, for example) stay readable instead of flashing by; then
+the pad scene returns. That switch back is a hard cut on purpose - cross-fading would rewrite all
+16 pixels on every refresh, which is exactly the I2C load that makes the pad flicker.
 
 This requires `NEOPIXEL_ENABLE` to stay enabled (it provides the animation engine), but `LED_PIN`
 may remain unconnected. Set the LED count in the web interface to **12** (or 16) so the ring

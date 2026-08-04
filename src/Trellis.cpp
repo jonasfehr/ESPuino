@@ -284,18 +284,17 @@ void Trellis_MirrorFromLedTask(const CRGB *frame, const int16_t count, const Led
 	portEXIT_CRITICAL(&Trellis_MirrorMux);
 }
 
-// Draws the mirrored ring-frame as spiral and returns how strongly it should be blended over the
-// pad-scene: 255 while it is being held, then fading down to 0 (= overlay over, scene only)
-static uint8_t Trellis_DrawOverlay(CRGB *_frame, const uint32_t _now) {
+// Draws the mirrored ring-frame as spiral; returns false once the hold-time has elapsed and the
+// pad-scene takes over again. The switch back is deliberately a hard cut: cross-fading would change
+// all 16 pixels on every refresh, which is exactly the i2c-load that makes the pad flicker.
+static bool Trellis_DrawOverlay(CRGB *_frame, const uint32_t _now) {
 	CRGB mirror[NEO_TRELLIS_NUM_KEYS];
 	uint16_t count;
-	uint32_t age;
 
 	portENTER_CRITICAL(&Trellis_MirrorMux);
 	bool valid = Trellis_MirrorValid;
-	age = _now - Trellis_MirrorTimestamp;
 	count = Trellis_MirrorCount;
-	if (valid && (age >= (Trellis_OverlayHold + neoTrellisOverlayFadeMs))) {
+	if (valid && ((_now - Trellis_MirrorTimestamp) >= Trellis_OverlayHold)) {
 		Trellis_MirrorValid = false;
 		valid = false;
 	}
@@ -307,7 +306,7 @@ static uint8_t Trellis_DrawOverlay(CRGB *_frame, const uint32_t _now) {
 	portEXIT_CRITICAL(&Trellis_MirrorMux);
 
 	if (!valid) {
-		return 0;
+		return false;
 	}
 
 	for (uint8_t key = 0; key < NEO_TRELLIS_NUM_KEYS; key++) {
@@ -316,11 +315,7 @@ static uint8_t Trellis_DrawOverlay(CRGB *_frame, const uint32_t _now) {
 	for (uint16_t i = 0; i < count; i++) {
 		_frame[Trellis_SpiralMap[i]] = mirror[i];
 	}
-
-	if (age <= Trellis_OverlayHold || neoTrellisOverlayFadeMs == 0) {
-		return 255;
-	}
-	return (uint8_t) (255u - (((age - Trellis_OverlayHold) * 255u) / neoTrellisOverlayFadeMs));
+	return true;
 }
 	#else
 void Trellis_MirrorFromLedTask(const CRGB *frame, const int16_t count, const LedAnimationType animation) {
@@ -329,15 +324,6 @@ void Trellis_MirrorFromLedTask(const CRGB *frame, const int16_t count, const Led
 	(void) animation;
 }
 	#endif
-
-// Blends _base towards _top; _ratio 0 => _base only, 255 => _top only
-static CRGB Trellis_Blend(const CRGB &_base, const CRGB &_top, const uint8_t _ratio) {
-	CRGB out;
-	out.r = (uint8_t) (_base.r + (((int16_t) _top.r - _base.r) * _ratio) / 255);
-	out.g = (uint8_t) (_base.g + (((int16_t) _top.g - _base.g) * _ratio) / 255);
-	out.b = (uint8_t) (_base.b + (((int16_t) _top.b - _base.b) * _ratio) / 255);
-	return out;
-}
 
 	#ifdef NEOTRELLIS_IDLE_DIP
 // Advances the dip-state-machine: ends a running dip and schedules the next one on a random key
@@ -474,24 +460,21 @@ void Trellis_Cyclic(void) {
 
 	// Build the frame layer by layer (top layer wins)
 	CRGB frame[NEO_TRELLIS_NUM_KEYS];
-	Trellis_DrawScene(frame, currentTimestamp, activeKey);
-	if (Trellis_HighlightKey >= 0) {
-		frame[Trellis_HighlightKey] = Trellis_KeyColor(Trellis_HighlightKey, 255);
-	}
-	if (Trellis_BlinkKey >= 0) {
-		bool const blinkOn = (((currentTimestamp - Trellis_BlinkStartTimestamp) / Trellis_BlinkInterval) % 2) == 0;
-		frame[Trellis_BlinkKey] = blinkOn ? CRGB(255, 0, 0) : CRGB(0, 0, 0);
-	}
+	bool overlayActive = false;
 	#ifdef NEOTRELLIS_RING_OVERLAY
-	// A transient ring-animation covers the pad while it is held, then cross-fades back into it
-	CRGB overlay[NEO_TRELLIS_NUM_KEYS];
-	uint8_t const overlayMix = Trellis_DrawOverlay(overlay, currentTimestamp);
-	if (overlayMix > 0) {
-		for (uint8_t key = 0; key < NEO_TRELLIS_NUM_KEYS; key++) {
-			frame[key] = Trellis_Blend(frame[key], overlay[key], overlayMix);
+	// A transient ring-animation covers the whole pad while it is held
+	overlayActive = Trellis_DrawOverlay(frame, currentTimestamp);
+	#endif
+	if (!overlayActive) {
+		Trellis_DrawScene(frame, currentTimestamp, activeKey);
+		if (Trellis_HighlightKey >= 0) {
+			frame[Trellis_HighlightKey] = Trellis_KeyColor(Trellis_HighlightKey, 255);
+		}
+		if (Trellis_BlinkKey >= 0) {
+			bool const blinkOn = (((currentTimestamp - Trellis_BlinkStartTimestamp) / Trellis_BlinkInterval) % 2) == 0;
+			frame[Trellis_BlinkKey] = blinkOn ? CRGB(255, 0, 0) : CRGB(0, 0, 0);
 		}
 	}
-	#endif
 
 	// Only push pixels that actually changed (keeps i2c-traffic low; audio has priority)
 	bool changed = false;

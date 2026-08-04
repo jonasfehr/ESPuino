@@ -145,8 +145,7 @@
 		// NEOPIXEL_ENABLE (the animation-engine); LED_PIN may stay unconnected. Set the LED-count in
 		// the webinterface to 12 (or 16) so the ring-geometry matches.
 		#define NEOTRELLIS_RING_OVERLAY
-		constexpr uint16_t neoTrellisOverlayHoldMs = 1500;    // How long the last transient frame stays visible (ms, min. 500)
-		constexpr uint16_t neoTrellisOverlayFadeMs = 600;     // Cross-fade back to the pad-scene afterwards (ms, 0 = hard cut)
+		constexpr uint16_t neoTrellisOverlayHoldMs = 1500;    // How long the last transient frame stays visible (ms, min. 500), then the pad-scene returns
 
 		// Idle/playback-scene: every button keeps a fixed rainbow-hue (so content can be learned by
 		// color), only brightness changes.
