@@ -61,11 +61,15 @@ hardware backends:
 
 ## Open points / next steps
 
-1. **No real build has ever run** — session couldn't download the toolchain (see CLAUDE.md caveat).
-   First `pio run -e complete` with `NEOTRELLIS_ENABLE` may surface small issues; most likely spot:
-   the Adafruit seesaw callback signature in `Trellis.cpp` (`TrellisCallback Trellis_KeyCallback(keyEvent)`,
-   modeled after the official examples) and the `Adafruit_NeoTrellis(addr, &i2cBusTwo)` constructor
-   (needs seesaw lib >= 1.6 for the TwoWire parameter). Stubs mirror this shape in `test/host/stubs/`.
+1. **First real build surfaced a dependency problem — fixed by vendoring**: the registry seesaw
+   package drags in `Adafruit ST7735...` -> AVR-only `SD` lib, which shadows the ESP32 core SD
+   library (`Sd2PinMap.h #error` + ambiguous `File` in ESP32-audioI2S). The seesaw library is now
+   a **trimmed vendored copy in `lib/Adafruit_seesaw/`** (deps: only `Adafruit BusIO`, which moved
+   to `lib_deps`) - see its README. After pulling this change, **delete `.pio/libdeps/complete`**
+   once so the stale `SD`/`ST7735`/`GFX`/seesaw packages are gone, then rebuild. The seesaw API
+   used in `Trellis.cpp` (TrellisCallback signature, constructor with `TwoWire*`, `begin/activateKey/
+   read`, `seesaw_NeoPixel::Color`) was verified against the real 1.7.9 sources; the stubs in
+   `test/host/stubs/` mirror them. The remaining risk is runtime-behavior only, not compilation.
 2. **Hardware test checklist** (owner): boot log shows "NeoTrellis found" / "Button-Matrix-Expander
    gefunden"; unassigned press blinks red + fills web form; assigned press flashes white then plays
    colored; active short press = next track, long = first track; matrix deepsleep wake (hold button

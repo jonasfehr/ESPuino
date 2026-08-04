@@ -21,9 +21,19 @@ using String = std::string;
 #define ESP_ARDUINO_VERSION_PATCH 9
 
 typedef bool boolean;
+typedef uint8_t byte;
+
+// Deliberately without virtual write-overloads: the real Adafruit_seesaw hides Print::write,
+// which would trip -Woverloaded-virtual under -Werror in this host-check
+class Print {
+public:
+	virtual ~Print() { }
+};
 
 unsigned long millis();
+unsigned long micros();
 void delay(unsigned long);
+void delayMicroseconds(unsigned int);
 void pinMode(uint8_t pin, uint8_t mode);
 int digitalRead(uint8_t pin);
 void digitalWrite(uint8_t pin, uint8_t val);

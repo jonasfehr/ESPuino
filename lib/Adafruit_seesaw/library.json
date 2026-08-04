@@ -1,0 +1,26 @@
+{
+	"name": "Adafruit seesaw Library",
+	"version": "1.7.9",
+	"description": "Trimmed vendored copy of Adafruit's seesaw library (seesaw core + NeoTrellis + seesaw_neopixel only). Vendored because the registry package pulls in 'Adafruit ST7735 and ST7789 Library' -> AVR-only 'SD' library, which shadows the ESP32 core SD library and breaks the build.",
+	"keywords": "seesaw, neotrellis",
+	"repository": {
+		"type": "git",
+		"url": "https://github.com/adafruit/Adafruit_Seesaw"
+	},
+	"authors": [
+		{
+			"name": "Adafruit",
+			"url": "https://www.adafruit.com"
+		}
+	],
+	"license": "BSD-3-Clause",
+	"frameworks": "arduino",
+	"platforms": "espressif32",
+	"dependencies": [
+		{
+			"owner": "adafruit",
+			"name": "Adafruit BusIO",
+			"version": "^1.17.0"
+		}
+	]
+}

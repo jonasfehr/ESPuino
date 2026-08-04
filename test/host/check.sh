@@ -13,7 +13,8 @@ cd "$(dirname "$0")/../.."
 
 STUBS=test/host/stubs
 SOURCES=(src/Port.cpp src/ButtonMatrix.cpp src/Trellis.cpp src/Button.cpp)
-GPP=(g++ -std=c++17 -fsyntax-only -Wall -Wextra -Werror -I"$STUBS" -Isrc)
+# The REAL (vendored) seesaw headers are used; only Arduino/Wire/BusIO/... are stubbed.
+GPP=(g++ -std=c++17 -fsyntax-only -Wall -Wextra -Werror -Ilib/Adafruit_seesaw/src -I"$STUBS" -Isrc)
 
 check() {
 	echo "== $*"

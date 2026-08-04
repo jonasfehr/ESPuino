@@ -14,3 +14,5 @@ public:
 	int available();
 	int read();
 };
+
+extern TwoWire Wire;
