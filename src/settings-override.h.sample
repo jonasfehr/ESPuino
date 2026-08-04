@@ -174,7 +174,7 @@
 		// remaining ones follow on the next refreshes (round-robin, so no pixel starves).
 		constexpr uint16_t neoTrellisLedIntervalMs = 16;     // Min. time between two pad-refreshes (ms)
 		constexpr uint8_t neoTrellisBrightnessStep = 4;      // Brightness is quantized to this step (1 = off)
-		constexpr uint8_t neoTrellisMaxWritesPerRefresh = 4; // Max. pixels written per refresh (0 = unlimited)
+		constexpr uint8_t neoTrellisMaxWritesPerRefresh = 6; // Max. pixels written per refresh (0 = unlimited); switching between pad-scene and ring-overlay always goes out in one piece
 	#endif
 
 	#if defined(BUTTON_MATRIX_ENABLE) || defined(NEOTRELLIS_ENABLE)

@@ -477,11 +477,18 @@ void Trellis_Cyclic(void) {
 	}
 
 	// Only push pixels that actually changed (keeps i2c-traffic low; audio has priority) and at most
-	// neoTrellisMaxWritesPerRefresh of them, so a full-frame change can't stall the main loop. The
-	// cursor makes the next refresh continue where this one stopped.
+	// neoTrellisMaxWritesPerRefresh of them, so a slowly drifting scene can't stall the main loop.
+	// The cursor makes the next refresh continue where this one stopped.
+	// Switching between the pad-scene and the ring-overlay changes *every* pixel at once, though: that
+	// has to go out in one piece, otherwise leftovers of the previous image stay mixed into the new
+	// one (and with a running animation pushing new frames it would never converge at all).
 	static uint8_t writeCursor = 0;
+	static bool lastOverlayActive = false;
+	bool const sourceChanged = (overlayActive != lastOverlayActive);
+	lastOverlayActive = overlayActive;
+
 	uint8_t const startCursor = writeCursor; // fixed for this pass; writeCursor is advanced below
-	uint8_t writesLeft = (neoTrellisMaxWritesPerRefresh == 0) ? NEO_TRELLIS_NUM_KEYS : neoTrellisMaxWritesPerRefresh;
+	uint8_t writesLeft = (neoTrellisMaxWritesPerRefresh == 0 || sourceChanged) ? NEO_TRELLIS_NUM_KEYS : neoTrellisMaxWritesPerRefresh;
 	bool changed = false;
 
 	for (uint8_t i = 0; i < NEO_TRELLIS_NUM_KEYS && writesLeft > 0; i++) {
