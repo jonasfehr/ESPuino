@@ -494,8 +494,15 @@ content can be recognized by color; only the brightness changes:
 With `NEOTRELLIS_RING_OVERLAY` the NeoTrellis also replaces the Neopixel ring: transient ring
 animations (volume, shutdown countdown, error/ok, battery, boot) are mirrored onto the **12 outer
 pixels**, arranged as a ring (clockwise, starting top left); if an animation uses more than 12
-LEDs, the **4 inner pixels continue that spiral**. Idle, playback and pause are *not* mirrored -
-there the NeoTrellis shows its own scenes described above.
+LEDs, the **4 inner pixels continue that spiral**. A transient animation always has priority over
+the pad scene and keeps the pad for as long as it runs.
+
+Playback started from a pad button shows the pad scene (pulsing key), since the button itself
+represents it. Playback started **anywhere else** - a physical RFID card, MQTT, the web interface -
+has no button to represent it, so with `NEOTRELLIS_RING_FALLBACK` the pad mirrors the playback
+animations (progress, playlist, webstream, pause) as well and simply behaves like the ring it
+replaced. As soon as a pad button becomes the source again, its own scene takes over. Comment the
+define out to keep the pad scene in that case.
 
 The last transient frame is held for `neoTrellisOverlayHoldMs` (1.5 s by default, at least 500 ms)
 so short animations (a single volume step, for example) stay readable instead of flashing by; then

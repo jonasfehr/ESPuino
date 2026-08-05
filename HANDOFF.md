@@ -34,8 +34,10 @@ hardware backends:
   - `f29db08` assigned press => immediate white flash until playback starts (1.5s timeout)
   - `1b6b8d7` build fix: seesaw vendored into `lib/` (see below)
   - *(latest)* NeoTrellis replaces the Neopixel ring: frame-renderer with layers, fixed rainbow hue
-    per key, idle breathing / playback pulse / static-brighter pause, ring overlay via spiral map,
-    press highlight now uses the key's own color at max brightness (instead of white)
+    per key, idle random-dip / playback pulse / static-brighter pause, ring overlay via spiral map,
+    press highlight uses the key's own color at max brightness; transient animations hold priority
+    while they run; NEOTRELLIS_RING_FALLBACK mirrors playback animations when the source is not a
+    pad button (physical RFID card etc.), so the pad then behaves exactly like the old ring
 
 ## Key files
 

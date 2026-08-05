@@ -41,13 +41,14 @@ check -DHAL=6 -DBUTTON_MATRIX_ENABLE -DBUTTON_MATRIX_PCAL9555A
 check -DHAL=6 -DNEOTRELLIS_ENABLE
 check -DHAL=4 -DNEOTRELLIS_ENABLE # NeoTrellis works without the first port-expander
 
-# The alternative idle-pattern (breathing instead of random dips) has to keep compiling, too.
-# It is selected by a #define in settings.h, so this needs a patched copy of the sources.
+# The alternative behaviours behind #defines in settings.h have to keep compiling, too (breathing
+# instead of random dips, and no ring-fallback for playback started outside the pad). Both are
+# switched off in a patched copy of the sources, which exercises the corresponding #else branches.
 TMPSRC=$(mktemp -d)
 trap 'rm -rf "$TMPSRC"' EXIT
 cp -R src "$TMPSRC/src"
-sed -i.bak 's|^\([[:space:]]*\)#define NEOTRELLIS_IDLE_DIP|\1//#define NEOTRELLIS_IDLE_DIP|' "$TMPSRC/src/settings.h"
-echo "== -DHAL=6 -DNEOTRELLIS_ENABLE (idle-pattern: breathing)"
+sed -i.bak 's|^\([[:space:]]*\)#define NEOTRELLIS_IDLE_DIP|\1//#define NEOTRELLIS_IDLE_DIP|; s|^\([[:space:]]*\)#define NEOTRELLIS_RING_FALLBACK|\1//#define NEOTRELLIS_RING_FALLBACK|' "$TMPSRC/src/settings.h"
+echo "== -DHAL=6 -DNEOTRELLIS_ENABLE (idle-pattern: breathing, no ring-fallback)"
 g++ -std=c++17 -fsyntax-only -Wall -Wextra -Werror -Ilib/Adafruit_seesaw/src -I"$STUBS" -I"$TMPSRC/src" \
 	-DHAL=6 -DNEOTRELLIS_ENABLE "$TMPSRC/src/Trellis.cpp"
 

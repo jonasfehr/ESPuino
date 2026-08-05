@@ -145,6 +145,12 @@
 		// NEOPIXEL_ENABLE (the animation-engine); LED_PIN may stay unconnected. Set the LED-count in
 		// the webinterface to 12 (or 16) so the ring-geometry matches.
 		#define NEOTRELLIS_RING_OVERLAY
+		// Playback that was *not* started from a pad-button (a physical RFID-card, MQTT, the web
+		// interface, ...) has no button to represent it. With NEOTRELLIS_RING_FALLBACK the pad then
+		// shows the playback-animations (progress, playlist, webstream, pause) as well and simply
+		// behaves like the Neopixel-ring it replaced. As soon as a pad-button is the source again,
+		// its own scene takes over. Comment out to keep the pad-scene in that case.
+		#define NEOTRELLIS_RING_FALLBACK
 		constexpr uint16_t neoTrellisOverlayHoldMs = 1500;    // How long the last transient frame stays visible (ms, min. 500), then the pad-scene returns
 
 		// Idle/playback-scene: every button keeps a fixed rainbow-hue (so content can be learned by

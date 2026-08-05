@@ -245,7 +245,10 @@ static int16_t Trellis_GetActiveKey(void) {
 }
 
 	#ifdef NEOTRELLIS_RING_OVERLAY
-// Only transient animations are mirrored; idle/playback/pause are the NeoTrellis' own scenes
+// Transient animations are always mirrored. Playback-animations are mirrored only while the content
+// was *not* started from a pad-button (NEOTRELLIS_RING_FALLBACK): then there is no button to
+// represent it, so the pad simply acts as the Neopixel-ring it replaced. If a pad-button is the
+// source, its own scene (pulsing key) wins instead.
 static bool Trellis_IsMirroredAnimation(const LedAnimationType _animation) {
 	switch (_animation) {
 		case LedAnimationType::Boot:
@@ -258,6 +261,15 @@ static bool Trellis_IsMirroredAnimation(const LedAnimationType _animation) {
 		case LedAnimationType::Rewind:
 		case LedAnimationType::Busy:
 			return true;
+
+	#ifdef NEOTRELLIS_RING_FALLBACK
+		case LedAnimationType::Progress:
+		case LedAnimationType::Playlist:
+		case LedAnimationType::Webstream:
+		case LedAnimationType::Speech:
+		case LedAnimationType::Pause:
+			return Trellis_GetActiveKey() < 0;
+	#endif
 
 		default:
 			return false;
