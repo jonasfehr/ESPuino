@@ -72,6 +72,11 @@ static CRGB Trellis_MirrorFrame[NEO_TRELLIS_NUM_KEYS];
 static uint16_t Trellis_MirrorCount = 0;
 static uint32_t Trellis_MirrorTimestamp = 0;
 static bool Trellis_MirrorValid = false;
+// True while Led_Task is still rendering a transient animation. As long as that holds, the overlay
+// must not expire - a slow animation (e.g. the volume-bar resting between two encoder-detents) can
+// easily go longer than the hold-time without pushing a new frame, which would otherwise let the
+// pad-scene reappear in between and flicker back and forth.
+static bool Trellis_MirrorAnimationActive = false;
 // The last transient frame is held for this long before it cross-fades back to the pad-scene, so a
 // short animation (e.g. one volume-step) doesn't vanish immediately
 constexpr uint32_t Trellis_OverlayHold = (neoTrellisOverlayHoldMs < 500) ? 500 : neoTrellisOverlayHoldMs;
@@ -260,7 +265,25 @@ static bool Trellis_IsMirroredAnimation(const LedAnimationType _animation) {
 }
 
 void Trellis_MirrorFromLedTask(const CRGB *frame, const int16_t count, const LedAnimationType animation) {
-	if (!Trellis_Available || frame == nullptr || count <= 0 || !Trellis_IsMirroredAnimation(animation)) {
+	if (!Trellis_Available) {
+		return;
+	}
+
+	// Remember what kind of animation Led_Task is currently showing (called on every animation-step)
+	bool const isTransient = Trellis_IsMirroredAnimation(animation);
+	if (!isTransient) {
+		uint32_t const endTimestamp = millis();
+		portENTER_CRITICAL(&Trellis_MirrorMux);
+		if (Trellis_MirrorAnimationActive) {
+			// The animation just ended: start the hold-time from here, not from the last frame it drew
+			Trellis_MirrorAnimationActive = false;
+			Trellis_MirrorTimestamp = endTimestamp;
+		}
+		portEXIT_CRITICAL(&Trellis_MirrorMux);
+		return;
+	}
+
+	if (frame == nullptr || count <= 0) {
 		return;
 	}
 
@@ -281,6 +304,7 @@ void Trellis_MirrorFromLedTask(const CRGB *frame, const int16_t count, const Led
 	Trellis_MirrorCount = copyCount;
 	Trellis_MirrorTimestamp = now;
 	Trellis_MirrorValid = true;
+	Trellis_MirrorAnimationActive = true;
 	portEXIT_CRITICAL(&Trellis_MirrorMux);
 }
 
@@ -294,7 +318,8 @@ static bool Trellis_DrawOverlay(CRGB *_frame, const uint32_t _now) {
 	portENTER_CRITICAL(&Trellis_MirrorMux);
 	bool valid = Trellis_MirrorValid;
 	count = Trellis_MirrorCount;
-	if (valid && ((_now - Trellis_MirrorTimestamp) >= Trellis_OverlayHold)) {
+	// The hold-time only starts counting once Led_Task has moved on to a non-transient animation
+	if (valid && !Trellis_MirrorAnimationActive && ((_now - Trellis_MirrorTimestamp) >= Trellis_OverlayHold)) {
 		Trellis_MirrorValid = false;
 		valid = false;
 	}

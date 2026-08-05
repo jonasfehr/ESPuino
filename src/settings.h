@@ -153,8 +153,8 @@
 		// pixel at a time. Comment it out to let all assigned buttons breathe in sync instead
 		// (prettier, but every refresh rewrites every pixel).
 		#define NEOTRELLIS_IDLE_DIP
-		constexpr uint8_t neoTrellisIdleBaseBright = 255;      // Steady idle-brightness of assigned buttons
-		constexpr uint8_t neoTrellisDipFloor = 60;             // Brightness at the deepest point of a dip
+		constexpr uint8_t neoTrellisIdleBaseBright = 128;      // Steady idle-brightness of assigned buttons
+		constexpr uint8_t neoTrellisDipFloor = 30;             // Brightness at the deepest point of a dip
 		constexpr uint16_t neoTrellisDipDurationMs = 700;      // Duration of one dip (ms)
 		constexpr uint16_t neoTrellisDipMinIntervalMs = 500;   // Shortest pause between two dips (ms)
 		constexpr uint16_t neoTrellisDipMaxIntervalMs = 3000;  // Longest pause between two dips (ms)
@@ -162,7 +162,7 @@
 		constexpr uint16_t neoTrellisPulseMs = 3200;         // Period of the pulsing while playing (ms)
 		constexpr uint8_t neoTrellisPulseFloor = 170;        // Dimmest point of that pulsing (255 = no pulsing at all)
 		constexpr uint8_t neoTrellisIdleUnassignedDim = 8;   // Idle-glow of buttons without assignment (0 = off)
-		constexpr uint8_t neoTrellisPlayOthersDim = 80;      // Brightness of the other assigned buttons while playing (0 = off)
+		constexpr uint8_t neoTrellisPlayOthersDim = 51;      // Brightness of the other assigned buttons while playing (0 = off)
 		constexpr uint8_t neoTrellisPauseActiveBright = 153; // Brightness of the active button while paused (static, no pulsing)
 
 		// Every changed pixel costs one i2c-transaction (plus one for show()), so a scene that changes
