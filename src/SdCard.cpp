@@ -53,6 +53,7 @@ void SdCard_Init(void) {
 #ifdef SHUTDOWN_IF_SD_BOOT_FAILS
 		if (millis() >= deepsleepTimeAfterBootFails * 1000) {
 			Log_Println(sdBootFailedDeepsleep, LOGLEVEL_ERROR);
+			Led_Exit();
 			esp_deep_sleep_start();
 		}
 #endif
@@ -89,11 +90,43 @@ sdcard_type_t SdCard_GetType(void) {
 	return cardType;
 }
 
+bool SdCard_IsMounted(void) {
+#ifdef NO_SDCARD
+	return false;
+#elif defined(SD_MMC_1BIT_MODE)
+	return SD_MMC.cardType() != CARD_NONE;
+#else
+	return SD.cardType() != CARD_NONE;
+#endif
+}
+
 uint64_t SdCard_GetSize() {
 #ifdef SD_MMC_1BIT_MODE
 	return SD_MMC.cardSize();
 #else
 	return SD.cardSize();
+#endif
+}
+
+// Capacity of the mounted FAT filesystem. This is the value that belongs
+// together with usedBytes() when calculating the fill level.
+uint64_t SdCard_GetTotalSize() {
+#ifdef NO_SDCARD
+	return 0;
+#elif defined(SD_MMC_1BIT_MODE)
+	return SD_MMC.totalBytes();
+#else
+	return SD.totalBytes();
+#endif
+}
+
+uint64_t SdCard_GetUsedSize() {
+#ifdef NO_SDCARD
+	return 0;
+#elif defined(SD_MMC_1BIT_MODE)
+	return SD_MMC.usedBytes();
+#else
+	return SD.usedBytes();
 #endif
 }
 

@@ -1,6 +1,6 @@
 # ESPuino - RFID-controlled Audio Player based on ESP32 with I2S-DAC Support
 
-![build workflow](https://github.com/biologist79/ESPuino/actions/workflows/test-builds.yml/badge.svg)
+![build workflow](https://github.com/biologist79/ESPuino/actions/workflows/firmware-builds.yml/badge.svg)
 
 ## Forum
 
@@ -12,6 +12,15 @@
   dort mit eurem Github-Login einloggen, jedoch auch "normal" anmelden. Dokumentation findet ihr
   insbesondere hier: <https://forum.espuino.de/c/dokumentation/anleitungen/10>.
 
+## Handbook
+
+- EN: A comprehensive handbook (German, English, French) covering setup, hardware, the web
+  interface, and troubleshooting is available at <https://biologist79.github.io/ESPuino-Docs/>. It
+  always describes the current state of the `dev` branch.
+- DE: Ein ausführliches Handbuch (Deutsch, Englisch, Französisch) zu Aufbau, Hardware, Webinterface
+  und Troubleshooting gibt es unter <https://biologist79.github.io/ESPuino-Docs/>. Es beschreibt
+  immer den aktuellen Stand des `dev`-Branches.
+
 ## Firmwares
 
 Ready-to-use firmwares are available for [download](https://github.com/biologist79/ESPuino-Firmware) for several
@@ -20,8 +29,6 @@ HALs with or without bluetooth support enabled. These are provided for
 [dev-branch](https://github.com/biologist79/ESPuino-Firmware/tree/main/Firmwares/dev).
 
 ## News
-
-> :warning: Type to rfid (PN5180, RC522-spi, RC522-i2c is now being autodetected at start)
 
 > :warning: Due to memory restrictions and complexity, ESPuino doesn't run safely on ESP32
 without PSRAM. So please make sure to use an ESP32-WROVER!
@@ -56,9 +63,12 @@ your phone using [A2DP](https://de.wikipedia.org/wiki/A2DP), for example.
 
 Further control elements on ESPuino are buttons and a [rotary encoder](https://forum.espuino.de/t/drehencoder-by-espuino/2414).
 Buttons can be assigned dozens of different actions via the web interface — even double assignments (short
-press vs. long press) are possible. If used, the rotary encoder is reserved exclusively
-for volume control but includes an integrated button, that's usually used to switch on ESPuino and
-starts measurement of battery's voltage which is instantly indicated via LEDs (Neopixel). By default,
+press vs. long press) are possible. By default, turning the rotary encoder controls the volume, but it
+includes an integrated button, that's usually used to switch on ESPuino and
+starts measurement of battery's voltage which is instantly indicated via LEDs (Neopixel). Additionally,
+holding down a configured button while turning the encoder runs that button's own assigned rotary action
+instead - e.g. seeking within a track or adjusting Neopixel brightness - freely configurable per
+button and turning direction via the web interface. By default,
 ESPuino is designed for three buttons and one rotary encoder, but this can be varied: from 0 up to 5
 buttons, and no rotaty encoder or one rotaty encoder. If no rotary encoder is present, volume
 control is handled, for example, via buttons.
@@ -83,7 +93,8 @@ FTP — so the microSD card does not need to be removed.
 You could start on a breadboard with jumper wires. However, the simplier way is to kickstart right away
 with a PCB that was especially developed for ESPuino. There are [several available](https://forum.espuino.de/c/hardware/pcbs/11),
 but ["ESPuino Complete"](https://forum.espuino.de/t/espuino-complete/3817) can be considered being the
-latest one. This pcb can obtained via the [forum](https://forum.espuino.de/). It covers a charger
+latest one. Its design and manufacturing files (KiCad, Gerber, JLCPCB assembly files) are available in
+[Hardware/Complete](Hardware/Complete/rev5.1). It covers a charger
 for LiFePO4 or LiPo batteries (for sure also runs with USB-C only) and provides connectors for up to 5 buttons,
 rfid-reader, rotary encoder, i2c external, Neopixel, USB-C, µSD, speaker, [headphones PCB](https://forum.espuino.de/t/kopfhoererplatine-basierend-auf-ms6324-und-tda1308-bzw-lm4808m/1099) and some custom stuff.
 [Port-expander](https://www.nxp.com/docs/en/data-sheet/PCA9555.pdf) and [MAX98357a](https://www.analog.com/en/products/MAX98357A.html)
@@ -105,18 +116,20 @@ While headphone's plugged in, speaker is automatically disabled.
 - [Much more documentation in german
   language](https://forum.espuino.de/c/dokumentation/anleitungen/10).
 - There are already ready-to-use firmwares for [download available](https://github.com/biologist79/ESPuino-Firmware) that
-  probably already fit your needs. Further informations can be found [here](https://forum.espuino.de/t/fertige-espuino-firmwares-zum-runterladen/3941). [Complete](https://forum.espuino.de/t/espuino-complete/3817) is always already shipped with running firmware, so your ESPuino should start right away.
+  probably already fit your needs. Further informations can be found [here](https://forum.espuino.de/t/fertige-espuino-firmwares-zum-runterladen/3941).
 - ESPuino opens a wifi access point that you need to join. For further details please refer [the first start](https://forum.espuino.de/t/der-erste-start-deines-espuino/29).
 - Please make sure to read the [documentation of the web interface](https://forum.espuino.de/t/dokumentation-webinterface/2807).
 
 ## Getting started (for developers)
 
 - In case you want (or need) to compile your own firmware, first you need to install Microsoft's [Visual Studio Code](https://code.visualstudio.com/).
-- Install [PlatformIO Plugin](https://platformio.org/install/ide?install=vscode) into [Visual Studio
-  Code](https://code.visualstudio.com/) and make sure to have a look at the
-  [documentation](https://docs.platformio.org/en/latest/integration/ide/pioide.html).
-  Step-by-step-manual is available
-  [here](https://randomnerdtutorials.com/vs-code-platformio-ide-esp32-esp8266-arduino/.)
+- Install the [pioarduino IDE](https://marketplace.visualstudio.com/items?itemName=pioarduino.pioarduino-ide)
+  extension into [Visual Studio Code](https://code.visualstudio.com/). ESPuino is built with the
+  [pioarduino platform](https://github.com/pioarduino/platform-espressif32) (Arduino 3 / ESP-IDF 5),
+  which needs PlatformIO Core 6.2.0 or newer; the extension installs it automatically. Don't run it
+  side by side with the original PlatformIO IDE extension: both manage the same PlatformIO Core and
+  keep overwriting each other's installation. Apart from that, PlatformIO's
+  [documentation](https://docs.platformio.org/en/latest/integration/ide/pioide.html) applies.
 - Install [Git](https://git-scm.com/downloads) and make a copy ("clone") of my repository to your local
   computer using `git clone https://github.com/biologist79/ESPuino.git`. Using Git you can keep your
   local repository easily up to date without doing copy'n'paste. To keep it up to date run `git pull
@@ -142,18 +155,23 @@ While headphone's plugged in, speaker is automatically disabled.
   run there might appear a few error messages (related to missing entries in NVS). Don't worry, this
   is just normal. However, make sure the µSD card is detected as this is mandatory for ESPuino to boot!
 - If everything is fine, at the first run, ESPuino should open an access-point and ESPuino offers a
-  captive portal that is shown on your computer. If that's not the case, join a WiFi called
+  captive portal (available in your browser's language, if supported) that is shown on your computer.
+  If that's not the case, join a WiFi called
   "ESPuino" and enter `http://192.168.4.1` to your webbrowser. Enter WiFi credentials and the
-  hostname there (or in the captive portal). After saving the configuration, restart ESPuino.
+  hostname there (or in the captive portal). Before saving, you can test the entered credentials
+  directly from this page: ESPuino tries connecting to your WiFi in the background while the setup
+  access point stays up, and reports success or a specific failure reason (e.g. wrong password,
+  network not found) right there - no need to save, reboot and hope. After saving the configuration,
+  restart ESPuino.
 - After reboot ESPuino tries to join your WiFi (with the credentials previously entered). If that
   was successful, an IP is shown in the serial console. You can access ESPuino's web interface using a
   webbrowser via this IP; make sure to allow Javascript. If the mDNS feature is active in
   `src/settings.h`, you can use the hostname configured extended by .local instead the IP. So if you
   configured `espuino` as hostname, you can use `http://espuino.local` for web interface and FTP.
-- Via FTP and web interface you can upload data (expect a throughput like 320 kB/s up to 500 kB/s).
-- FTP needs to be activated after boot if you need it! Don't forget to assign action
-  `ENABLE_FTP_SERVER` in `settings.h` to be able to activate it. Neopixel flashes green (1x) if
-  enabling was successful. It'll be disabled automatically after next reboot. Means: you have to
+- Via FTP and web interface you can upload data (expect a throughput of roughly 650 kB/s via the web interface).
+- FTP needs to be activated after boot if you need it! By default this is done by pressing **Next**
+  and **Pause/Play** together (action `CMD_ENABLE_FTP_SERVER`; button assignments can be changed
+  via web interface). Neopixel flashes green (1x) if enabling was successful. It'll be disabled automatically after next reboot. Means: you have to
   enable it every time you need it (if reboot was in between). Sounds annoying and maybe it is,
   but's running this way in order to have more heap-memory available (for webstream) if FTP isn't
   needed.
@@ -207,15 +225,18 @@ to (re-)enable/disable WiFi:
 
 ## Bluetooth
 
-> :warning: **Due to memory restrictions it's not possible to run Bluetooth in
-  parallel with WiFi.** This means that you cannot stream webradio via Bluetooth
-  or access the web interface while this mode is enabled. Switching both modes requires a restart.
+> :warning: **Bluetooth can now run in parallel with WiFi**, so streaming webradio via
+  Bluetooth or accessing the web interface while a Bluetooth mode is enabled is possible.
+  However, this combination is still not well tested and both stacks running at once puts
+  considerably more pressure on the ESP32's limited RAM, so memory problems (up to crashes)
+  are possible - use with caution. Switching between Bluetooth modes (or back to normal
+  mode) still requires a restart.
 
 ### ESPuino as A2DP sink (stream to ESPuino)
 
 ESPuino can be used as Bluetooth sink (A2DP sink). In this mode you can stream audio (e.g. from a
 mobile device) via Bluetooth to your ESPuino. This mode can be enabled/disabled via a RFID
-modification card or by assigning action `CMD_TOGGLE_BLUETOOTH_MODE` to a button (or multi-button).
+modification card or by assigning action `CMD_TOGGLE_BLUETOOTH_SINK_MODE` to a button (or multi-button).
 Applying this will restart ESPuino immediately. Activated Bluetooth is indicated by four
 slow rotating _blue-violet_ LEDs. After the Bluetooth device is paired the LEDs turn to blue.
 
@@ -265,15 +286,16 @@ your router (or the configured hostname). Using this interface you can:
 - make bindings between RFID tag and a modification type
 - configure MQTT and its topics (if enabled)
 - configure FTP (if enabled)
-- configure initial volume, maximum volume (speaker / headphone), brightness of Neopixel (night mode
-  / default) and inactivity time
-- configure voltage levels for battery mode
+- configure initial volume, minimum volume, maximum volume (speaker / headphone), brightness of
+  Neopixel (night mode / default) and inactivity time
+- configure voltage levels for battery mode (and optionally let ESPuino shut down automatically on
+  critically low voltage)
 - configure type of rfid reader (however, not necessary because of [autodetection](https://forum.espuino.de/t/autoerkennung-von-rfid-reader/4453))
 - view logs / status / current track / cover art (if available)
 - control player
 - run modifications (like modification card)
 - upload audiofiles (called web transfer)
-- do OTA updates (ESP32-WROVER with 16 MB of flash memory only)
+- do OTA updates (ESP32 with at least 8 MB of flash memory only)
 - import + delete NVS-RFID-assigments
 - restart + shutdown ESPuino
 
@@ -316,8 +338,8 @@ It's not just simply playing music; different playback modes are supported:
 | `Audiobook with subdirectories (recursive)` | Same as audiobook, but with subdirectories |
 | `Folder/playlist (sorted)` | Plays all tracks in order from a folder one time |
 | `Folder/playlist (random order)` | Plays all tracks in random order from a folder one time |
-| `Folder/playlist (sorted)` | Plays all tracks in order from a folder forever|
-| `Folder/playlist (random order)` | Plays all tracks in random order from a folder forever |
+| `Folder/playlist (sorted, loop)` | Plays all tracks in order from a folder forever|
+| `Folder/playlist (random order, loop)` | Plays all tracks in random order from a folder forever |
 | `All tracks of a random subdirectory (sorted)` | Plays of tracks in order of a randomly picked subdirectory of a given directory |
 | `All tracks of a random subdirectory (random order)` | Plays all tracks in random order of a randomly picked subdirectory of a given directory |
 | `All tracks of a directory + subdirectories (random, recursive)` | Same as All tracks of a random subdirectory (random order) but with subdirectories |
@@ -336,7 +358,7 @@ modification:
 | Type      | Action     |
 | ------------- | ------------- |
 | Lock/unlock all buttons | Locks / unlocks all buttons (might be useful for toddlers|
-| Sleep after 5/30/60/120 minutes | ESPuino falls asleep automatically after the given period |
+| Sleep after 15/30/60/120 minutes | ESPuino falls asleep automatically after the given period |
 | Sleep after end of current track | ESPuino falls asleep after the current track |
 | Sleep after end of playlist | ESPuino falls asleep after the current playlist |
 | Sleep after five tracks | ESPuino falls asleep after five tracks |
@@ -344,8 +366,8 @@ modification:
 | Loop track | Loops / unloops current track |
 | Loop playlist | Loops / unloops current playlist |
 | Toggle WiFi (enable/disable) | Enables / disables WiFi. Please note: disabling WiFi while webstream is active will stop a running webstream instantly! |
-| Toggle Bluetooth sink (enable/disable) | Restarts ESPuino immediately. In this mode you can stream to your ESPuino via BT whereas websteam / SD is not available. Hint: if you lost this modification card you can 'escape' this mode with an RFID tag that's unknown to ESPuino. |
-| Toggle Bluetooth source (enable/disable) | Restarts ESPuino immediately. In this mode your ESPuino can stream via BT to an external device whereas websteam / SD is not available. Hint: if you lost this modification card you can 'escape' this mode with an RFID tag that's unknown to ESPuino.|
+| Toggle Bluetooth sink (enable/disable) | Restarts ESPuino immediately. In this mode you can stream to your ESPuino via BT whereas webstream / SD is not available. Hint: if you lost this modification card you can 'escape' this mode with an RFID tag that's unknown to ESPuino. |
+| Toggle Bluetooth source (enable/disable) | Restarts ESPuino immediately. In this mode your ESPuino streams its playback (SD or webstream) via BT to an external device like a headset or speaker. Hint: if you lost this modification card you can 'escape' this mode with an RFID tag that's unknown to ESPuino.|
 | Toggle through the different modes | Normal => BT-Sink => BT-Source => Normal |
 | Speech output of IP-address or current time | Speech output of IP address or current time |
 | Toggle Ambient Light | Enables / disables ambient light |
@@ -358,7 +380,9 @@ modification:
 
 ### Neopixel LEDs (optional)
 
-Indicates various things. Don't forget configuration of number of LEDs via via webinterface.
+Indicates various things. Don't forget configuration of number of LEDs via webinterface.
+Supported are WS2812-compatible LEDs (`WS2812`, `WS2812B`, `WS2813`, `WS2815`, `SK6812`), set via
+`CHIPSET` and `COLOR_ORDER` in `settings.h`.
 Most ESPuino designs make use of Neopixel rings, but a linear strip is also possible. Even a single
 LED can be used.
 
@@ -398,18 +422,20 @@ LED can be used.
 #### Battery Status (optional)
 
 - **Undervoltage**: flashes three times red if battery-voltage is too low. This voltage-level can be
-  configured via web interface.
+  configured via web interface. Optionally, ESPuino can be told to shut down automatically once the
+  voltage drops below a configurable critical level (off by default; enable it via web interface).
 - Short press of rotary encoder's button provides battery-voltage visualisation via Neopixel. Upper
   und lower voltage cut-offs can be adjusted via web interface. So for example if lower voltage is set to 3.2
   V and upper voltage to 4.2 V, 50% of the LEDs indicate a voltage of 3.7 V.
 
 ### Buttons
 
-> :warning: This section describes my default-design: 3 buttons + rotary-encoder. Feel free to
-  change number of buttons (up to 5) and button-actions according your needs in `settings.h` and
-  your develboard-specific config-file (e.g. `settings-complete.h`). At maximum you can activate five
-  buttons + rotary-encoder. Minimum duration for long press (to distinguish vom short press) in ms
-  is defined by `intervalToLongPress`. All actions available are listed in `src/values.h`. If using
+> :warning: This section describes my default-design: 3 buttons + rotary-encoder. At maximum you
+  can activate five buttons + rotary-encoder; their GPIOs are set in your develboard-specific
+  config-file (e.g. `settings-complete.h`). Button actions (short, long, multi-button and rotary
+  actions) can be changed via web interface; the values in `settings.h` are just the defaults.
+  Minimum duration for long press (to distinguish from short press) in ms is defined by
+  `intervalToLongPress`. All actions available are listed in `src/values.h`. If using
   GPIO \>= 34 make sure to add a external pullup-resistor (10 k).
 
 - **Previous** (short): previous track / beginning of the first track if pressed while first track
@@ -423,8 +449,14 @@ LED can be used.
 - **Rotary Encoder** (button short): switch on (when switched off)
 - **Rotary Encoder** (button short): show battery-voltage via Neopixel (when switched on and
   `MEASURE_BATTERY_VOLTAGE` is active)
-- **Previous** (long; keep pressed) + **Next** (short) + release (both): toggle WiFi
-  enabled/disabled
+- **Next** + **Pause/Play** (pressed together): enable FTP server
+- **Previous** + **Pause/Play** (pressed together): announce IP address via speech
+- **Next** + **Previous** (pressed together): toggle WiFi enabled/disabled (`CMD_TOGGLE_WIFI_STATUS`;
+  not assigned by default to keep children from disabling WiFi by accident)
+- **Any button** (held) + **Rotary Encoder** (turning): runs that button's own configured rotary
+  action (e.g. seek within the track, adjust Neopixel brightness) instead of changing the volume -
+  freely assignable per button and turning direction via the web interface, off (`--`) by default
+  for most buttons
 
 #### Virtual RFID cards
 
@@ -492,7 +524,8 @@ content can be recognized by color; only the brightness changes:
 ##### NeoTrellis as Neopixel-ring replacement
 
 With `NEOTRELLIS_RING_OVERLAY` the NeoTrellis also replaces the Neopixel ring: transient ring
-animations (volume, shutdown countdown, error/ok, battery, boot) are mirrored onto the **12 outer
+animations (volume, shutdown countdown, error/ok, battery, boot, MediaHub download progress, and the
+rotary encoder's seek preview - even while a pad button is playing) are mirrored onto the **12 outer
 pixels**, arranged as a ring (clockwise, starting top left); if an animation uses more than 12
 LEDs, the **4 inner pixels continue that spiral**. A transient animation always has priority over
 the pad scene and keeps the pad for as long as it runs.
@@ -509,7 +542,8 @@ so short animations (a single volume step, for example) stay readable instead of
 the pad scene returns. That switch back is a hard cut on purpose - cross-fading would rewrite all
 16 pixels on every refresh, which is exactly the I2C load that makes the pad flicker.
 
-This requires `NEOPIXEL_ENABLE` to stay enabled (it provides the animation engine), but `LED_PIN`
+The NeoTrellis requires `NEOPIXEL_ENABLE` to stay enabled - it provides the LED driver (color
+handling) and the animation engine; the build stops with a clear error otherwise - but `LED_PIN`
 may remain unconnected. Set the LED count in the web interface to **12** (or 16) so the ring
 geometry matches the pad.
 
@@ -555,7 +589,7 @@ This mode is different from the others because the last playback position is sav
 
 As already described in the modifications section, there are different sleep modes available.
 Additionally the ESP32 controller will be put to deep sleep after 10 minutes of inactivity
-(configurable via `maxInactivityTime`) unless ESPuino doesn't play music, has a FTP client connected
+(configurable via web interface) unless ESPuino doesn't play music, has a FTP client connected
 and any input via buttons. Every button interaction resets the counter.
 
 ### Backups
@@ -565,6 +599,20 @@ NVS, the problem is that it's all gone when the ESP is broken. So that's where a
 handy. Every time you change or add a new assignment between a RFID tag and an action via web interface, a
 backup file is saved on the SD card. The file's name can be changed via `backupFile`. So better
 don't delete it! Using the web interface you can use the upload form to import such a file.
+
+### MediaHub (optional)
+
+MediaHub is an optional way to manage the RFID-tag assignments of one or more ESPuinos
+**centrally**, instead of configuring each device's SD card and NVS individually. It's a small,
+self-hosted server (a Docker container running on your own network) that holds the assignments. A
+card assigned to a MediaHub server fetches its content and playback mode from the server when
+tapped, and downloads the referenced files to its own SD card on first use - kept in sync
+afterwards, with force-refresh and integrity checks. Webradio/webstream assignments work too. You
+register your MediaHub server(s) in the web interface (Files/RFID → MediaHub); the hub itself runs
+separately, see [ESPuino-MediaHub](https://github.com/biologist79/ESPuino-Mediahub).
+
+For a full description, setup and discussion, refer to the [MediaHub thread in the
+forum](https://forum.espuino.de/t/espuino-mediahub/4607).
 
 ### Smarthome/MQTT (optional)
 
@@ -604,14 +652,16 @@ described as follows.
 | topicTrackControl       | 1 -> 9          | Cmnd: playback control (`1`=stop; `3`=play/pause; `4`=next; `5`=prev; `6`=first; `7`=last; `8`=next folder; `9`=previous folder)                     |
 | topicCoverChanged       | (flag)          | State: indicates cover image may have changed (load only if visible)                                                                                |
 | topicLoudness           | Cmnd/State: 0 -> 21 | Set/report loudness (depends on minVolume / maxVolume)                                                                                               |
-| topicSleepTimer         | Cmnd/State: EOP / EOT / EO5T / 1->2^32 / 0 | Cmnd: set sleep timer (EOP/EOT/EO5T or minutes; 0 to deactivate). State: current timer value (e.g. `EOP`, `EOT`, `EO5T`, `0`, ...) |
-| topicState              | Online, Offline | `Online` when powering on, `Offline` when powering off                                                                                                 |
+| topicSleepTimer         | Cmnd/State: EOP / EOT / EO5T / 1->255 / 0 | Cmnd: set sleep timer (EOP/EOT/EO5T or minutes; 0 to deactivate; only while playing). State: current timer value (e.g. `EOP`, `EOT`, `EO5T`, `0`, ...) |
+| topicSleepTimerState    | State: JSON     | State: live sleep-timer status as JSON, e.g. `{"mode":"MINUTES","remainingMinutes":29,"remainingTracks":0}`. `mode` is `OFF`/`MINUTES`/`EOT`/`EOP`/`EO5T`; `remainingMinutes` counts down for a minute-timer, `remainingTracks` for `EOT`/`EO5T`/`EOP`. Read-only companion to `topicSleepTimer` |
+| topicState              | Online, Offline | `Online` when powering on, `Offline` when powering off. On power loss, crash or WiFi loss the broker publishes `Offline` itself (last will, after about 90 s) |
 | topicCurrentIPv4IP      | IPv4-string     | Sends ESPuino's IP-address (e.g. `192.168.2.78`)                                                                                                       |
 | topicPausePlay          | idle, play, pause | Sends playback state: `idle` (no playback), `play` (playing), `pause` (paused)                                                                         |
 | topicLockControls       | Cmnd/State: ON or OFF | Set/report whether physical controls are locked                                                                                                        |
-| topicPlaymode           | 0 - 10          | State: current playback mode (single track, audiobook...; see [playback modes](#playback-modes))                                                        |
+| topicPlaymode           | 0 - 18          | State: current playback mode (single track, audiobook...; see [playback modes](#playback-modes) and `src/values.h`)                                     |
 | topicRepeatMode         | Cmnd/State: 0 - 3 | Set/report repeat mode (`0`=no; `1`=track; `2`=playlist; `3`=both)                                                                                    |
 | topicLedBrightness      | Cmnd/State: 0 - 255 | Set/report Neopixel brightness                                                                                                                         |
+| topicAmbientLight       | Cmnd/State: ON or OFF | Set/report ambient light (Cmnd also accepts `1`/`0`)                                                                                                  |
 | topicBatteryVoltage     | float           | Voltage (e.g. 3.81)                                                                                                                                    |
 | topicBatterySOC         | float           | Current battery charge in percent (e.g. 83.0)                                                                                                          |
 | topicWiFiRssi           | int             | State: numeric WiFi signal-strength (dBm)                                                                                                             |

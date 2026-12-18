@@ -39,13 +39,25 @@ hardware backends:
     while they run; NEOTRELLIS_RING_FALLBACK mirrors playback animations when the source is not a
     pad button (physical RFID card etc.), so the pad then behaves exactly like the old ring
 
+- **Upstream-Merge** (`merge-upstream` -> `feature/neotrellis`): `biologist79/ESPuino` master
+  (release 3.3 + hardware files, 216 commits) merged in. Only conflicts were additive ones in the
+  web UI (locales + `management.html`, upstream added encoder-seek settings next to our matrix
+  block). Semantic follow-ups the merge tool could not see:
+  - upstream **replaced FastLED** with its own driver (`src/LedDriver.h/.cpp`, own `CRGB` incl. a
+    port of `hsv2rgb_rainbow`). `Trellis.cpp` now uses `CRGB::setHSV()` from it; that driver only
+    exists with `NEOPIXEL_ENABLE`, so the Trellis now `#error`s without it.
+  - new `LedAnimationType::Download` (MediaHub sync) is mirrored as transient.
+  - new rotary **seek preview** is drawn inside `Animation_Progress`; it is mirrored even while a
+    pad button plays (`AudioPlayer_IsSeekPreviewActive()`), otherwise seeking would be blind.
+  - hook in `Led_Task` still sits after the (renamed) `Led_Strip.show()`.
+
 ## Key files
 
 | File | Role |
 |---|---|
 | `src/ButtonMatrix.cpp/.h` | PCA9555 matrix: press->virtual card, wake-press, active-button logic; id prefix macro `BUTTON_MATRIX_RFID_PREFIX` lives in the header (shared with Trellis) |
 | `src/Trellis.cpp/.h` | NeoTrellis: seesaw callbacks, active-button logic, frame-renderer (layers: ring-overlay > red blink > press highlight > scene), fixed hue per key, diff-based i2c writes |
-| `src/Led.cpp` | one hook call after `FastLED.show()` mirrors transient animation frames to the Trellis (`Trellis_MirrorFromLedTask`); no behavior change for real Neopixels |
+| `src/Led.cpp` | one hook call after `Led_Strip.show()` (upstream's own LED driver since 3.3) mirrors transient animation frames to the Trellis (`Trellis_MirrorFromLedTask`); no behavior change for real Neopixels |
 | `src/Port.cpp` | 2nd-PCA9555 driver (input-only, channels 200-215), chained/GPIO interrupt, PCAL9555A config, `Port_Exit` ordering (matrix read FIRST to clear chained INT before sleep) |
 | `src/settings.h` (+ `.sample`) | All feature flags; `BUTTON_MATRIX_ACTIVE_SHORT/LONG` shared by both backends |
 | `src/Web.cpp` | settings JSON `buttonMatrix{sizeX,sizeY[,intChannel]}` (GET ~line 1140, POST ~line 820) |

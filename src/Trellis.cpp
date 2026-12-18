@@ -15,8 +15,14 @@
 	#include "System.h"
 
 	#include <Adafruit_NeoTrellis.h>
-	#include <FastLED.h> // CHSV -> CRGB conversion (same rainbow-hues as the Neopixel-ring)
 	#include <Wire.h>
+
+	// CRGB and its HSV-conversion come from ESPuino's own LED-driver (LedDriver.h, a port of FastLED's
+	// hsv2rgb_rainbow(), so the hues match the Neopixel-ring exactly). That driver is only built with
+	// NEOPIXEL_ENABLE - which the NeoTrellis needs anyway as its animation-engine for the ring-overlay.
+	#ifndef NEOPIXEL_ENABLE
+		#error "NEOTRELLIS_ENABLE requires NEOPIXEL_ENABLE (LED-driver and animation-engine); LED_PIN may stay unconnected"
+	#endif
 
 	#ifdef BUTTON_MATRIX_ENABLE
 		#error "NEOTRELLIS_ENABLE and BUTTON_MATRIX_ENABLE are mutually exclusive - the NeoTrellis replaces the PCA9555-button-matrix"
@@ -128,7 +134,9 @@ static uint8_t Trellis_Quantize(const uint8_t _value) {
 
 // Fixed rainbow color of a key at the given brightness
 static CRGB Trellis_KeyColor(const uint8_t _key, const uint8_t _value) {
-	return CHSV(_key * Trellis_HueStep, 255, Trellis_Quantize(_value));
+	CRGB color;
+	color.setHSV(_key * Trellis_HueStep, 255, Trellis_Quantize(_value));
+	return color;
 }
 
 // Triangle wave between _min and _max with the given period (used for breathing/pulsing)
@@ -260,10 +268,23 @@ static bool Trellis_IsMirroredAnimation(const LedAnimationType _animation) {
 		case LedAnimationType::BatteryMeasurement:
 		case LedAnimationType::Rewind:
 		case LedAnimationType::Busy:
+		case LedAnimationType::Download: // MediaHub file-sync progress
 			return true;
 
-	#ifdef NEOTRELLIS_RING_FALLBACK
+		// The rotary-encoder's seek-preview (yellow ring + blue target-cursor) is drawn by the progress-
+		// animation. It is an interactive, short-lived display, so it has to reach the pad even while a
+		// pad-button is playing - otherwise seeking would happen blind.
 		case LedAnimationType::Progress:
+			if (AudioPlayer_IsSeekPreviewActive()) {
+				return true;
+			}
+	#ifdef NEOTRELLIS_RING_FALLBACK
+			return Trellis_GetActiveKey() < 0;
+	#else
+			return false;
+	#endif
+
+	#ifdef NEOTRELLIS_RING_FALLBACK
 		case LedAnimationType::Playlist:
 		case LedAnimationType::Webstream:
 		case LedAnimationType::Speech:

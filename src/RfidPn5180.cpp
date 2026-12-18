@@ -1,6 +1,8 @@
 #include <Arduino.h>
 #include "settings.h"
 
+#include "RfidPn5180.h"
+
 #include "AudioPlayer.h"
 #include "HallEffectSensor.h"
 #include "Log.h"
@@ -12,6 +14,7 @@
 
 #include <SPI.h>
 #include <Wire.h>
+#include <atomic>
 #include <driver/gpio.h>
 #include <esp_task_wdt.h>
 #include <freertos/task.h>
@@ -35,12 +38,60 @@
 #define RFID_PN5180_NFC15693_STATE_GETINVENTORY_PRIVACY 7u
 #define RFID_PN5180_NFC15693_STATE_ACTIVE				100u
 
+// Silent wedge-vs-removal disambiguation before declaring a card removed.
+// The PN5180 can start returning corrupted responses and then stop answering until it is reset
+// (per the PN5180-Library author). A wedged reader is indistinguishable from a removed card - reads
+// just fail - so declaring removal purely on the pn5180Debounce timeout would pause playback on a
+// card that is still present. When reads have failed for the whole debounce window, run ONE silent
+// re-init sweep before declaring removal to tell the two apart: it re-runs the reader's own
+// RESET/SETUPRF/read states (the same sequence the post-removal path uses), steered so the full
+// cross-protocol sweep completes before the wedged protocol is re-read, with removal suppressed
+// throughout. Re-find the card -> it was a wedge: continue silently (the same-card fast path leaves
+// lastCardId intact, so no re-queue or pause). Sweep finds nothing -> real removal: declare it. One
+// sweep per failure episode; a removed card is declared removed one sweep after the debounce.
+
 extern unsigned long Rfid_LastRfidCheckTimestamp;
 extern TaskHandle_t rfidTaskHandle;
 
 #if (defined(PORT_EXPANDER_ENABLE) && (RFID_IRQ > 99))
 extern TwoWire i2cBusTwo;
 #endif
+
+namespace {
+uint32_t PackSlixPrivacyPassword(const SlixPrivacyPassword &password) {
+	return (static_cast<uint32_t>(password[0]) << 24) | (static_cast<uint32_t>(password[1]) << 16) | (static_cast<uint32_t>(password[2]) << 8) | password[3];
+}
+
+SlixPrivacyPassword UnpackSlixPrivacyPassword(uint32_t password) {
+	return {
+		{static_cast<uint8_t>(password >> 24), static_cast<uint8_t>(password >> 16), static_cast<uint8_t>(password >> 8),
+			static_cast<uint8_t>(password)}
+	   };
+}
+
+std::atomic<uint32_t> slixPrivacyPassword {PackSlixPrivacyPassword(SLIX_PRIVACY_PASSWORD_DEFAULT)};
+
+// Stored as major << 8 | minor. This value is RAM-only and is never written to NVS.
+std::atomic<uint16_t> pn5180FirmwareVersion {0};
+} // namespace
+
+SlixPrivacyPassword RfidPn5180_GetSlixPrivacyPassword(void) {
+	return UnpackSlixPrivacyPassword(slixPrivacyPassword.load(std::memory_order_relaxed));
+}
+
+void RfidPn5180_SetSlixPrivacyPassword(const SlixPrivacyPassword &password) {
+	slixPrivacyPassword.store(PackSlixPrivacyPassword(password), std::memory_order_relaxed);
+}
+
+bool RfidPn5180_GetFirmwareVersion(uint8_t &major, uint8_t &minor) {
+	const uint16_t version = pn5180FirmwareVersion.load(std::memory_order_relaxed);
+	if (version == 0) {
+		return false;
+	}
+	major = static_cast<uint8_t>(version >> 8);
+	minor = static_cast<uint8_t>(version & 0xFF);
+	return true;
+}
 
 #if defined(RFID_READER_TYPE_RUNTIME)
 static void RfidPn5180_Task(void *parameter);
@@ -131,18 +182,82 @@ void RfidPn5180_TaskReset(void) {
 	stateMachine = RFID_PN5180_NFC14443_STATE_RESET;
 }
 
+// Reads a Type-A card like PN5180ISO14443::readCardSerial(), but polls with WUPA (activateTypeA
+// kind=1, short frame 0x52) instead of REQA (kind=0, 0x26). Per ISO-14443-3 an ACTIVE PICC - the
+// state a card is left in once activateTypeA has selected it - ignores REQA; it answers REQA only
+// from IDLE. WUPA is answered from both IDLE and HALT. So polling with WUPA and parking the card in
+// HALT (mifareHalt) after each read re-reads a resting card on every poll with no RF field
+// power-cycle: first detection (a freshly placed card is IDLE) and re-detection (parked in HALT) are
+// both covered. A removed card answers neither, so activateTypeA returns <=0 and the caller sees a
+// clean miss. readCardSerial() hardcodes REQA and leaves mifareHalt() unused, so both are driven
+// here; the UID validation below matches readCardSerial() so the set of accepted UIDs is unchanged.
+static int8_t Rfid_Pn5180ReadCardWupa(PN5180ISO14443 &nfc, uint8_t *buffer) {
+	uint8_t response[10] = {0};
+	int8_t uidLength = nfc.activateTypeA(response, 1); // 1 = WUPA (wakes IDLE and HALT); 0 would be REQA (IDLE only)
+	if (uidLength <= 0) {
+		return uidLength;
+	}
+	if (uidLength < 4) {
+		return 0;
+	}
+	if ((response[0] == 0xFF) && (response[1] == 0xFF)) {
+		uidLength = 0;
+	}
+	if (response[3] == 0x00) {
+		uidLength = 0;
+	}
+	bool validUID = false;
+	for (int i = 1; i < uidLength; i++) {
+		if ((response[i + 3] != 0x00) && (response[i + 3] != 0xFF)) {
+			validUID = true;
+			break;
+		}
+	}
+	if (uidLength == 4) {
+		if ((response[3] == 0x88)) {
+			validUID = false;
+		}
+	}
+	if (uidLength == 7) {
+		if ((response[6] == 0x88)) {
+			validUID = false;
+		}
+		if ((response[6] == 0x00) && (response[7] == 0x00) && (response[8] == 0x00) && (response[9] == 0x00)) {
+			validUID = false;
+		}
+		if ((response[6] == 0xFF) && (response[7] == 0xFF) && (response[8] == 0xFF) && (response[9] == 0xFF)) {
+			validUID = false;
+		}
+	}
+	if (validUID) {
+		for (int i = 0; i < uidLength; i++) {
+			buffer[i] = response[i + 3];
+		}
+		return uidLength;
+	}
+	return 0;
+}
+
 void RfidPn5180_Task(void *parameter) {
 	static PN5180ISO14443 nfc14443(RFID_CS, RFID_BUSY, RFID_RST);
 	static PN5180ISO15693 nfc15693(RFID_CS, RFID_BUSY, RFID_RST);
 	uint32_t lastTimeDetected14443 = 0;
 	uint32_t lastTimeDetected15693 = 0;
 	const uint16_t debounceMs = gPrefsRfid.getUShort("pn5180Debounce", 500);
-	byte lastValidcardId[cardIdSize];
+	SlixPrivacyPassword configuredSlixPrivacyPassword = SLIX_PRIVACY_PASSWORD_DEFAULT;
+	if (gPrefsRfid.getBytesLength(SLIX_PRIVACY_PASSWORD_NVS_KEY) == configuredSlixPrivacyPassword.size()) {
+		gPrefsRfid.getBytes(SLIX_PRIVACY_PASSWORD_NVS_KEY, configuredSlixPrivacyPassword.data(), configuredSlixPrivacyPassword.size());
+	}
+	RfidPn5180_SetSlixPrivacyPassword(configuredSlixPrivacyPassword);
+	byte lastValidcardId[cardIdSize] = {0}; // "same card reapplied" is decided by comparing against it
 	bool cardAppliedCurrentRun = false;
 	bool cardAppliedLastRun = false;
 	static byte cardId[cardIdSize], lastCardId[cardIdSize];
 	uint8_t uid[10];
 	bool showDisablePrivacyNotification = true;
+	bool silentHealActive = false; // a full re-init sweep is in progress to un-wedge a still-present card
+	uint32_t silentHealStartMs = 0; // millis() when the current heal started (for the recover/give-up logs)
+	uint8_t silentHealGiveUpState = 0; // the wedged protocol's read state; the sweep concludes when it is re-reached
 
 	// wait until queues are created
 	while (gRfidCardQueue == NULL) {
@@ -152,6 +267,11 @@ void RfidPn5180_Task(void *parameter) {
 
 	for (;;) {
 		vTaskDelay(portTICK_PERIOD_MS * 10u);
+		if (Rfid_ConsumeLastTagReset()) {
+			// An assignment changed (or the web UI started playback): the card on/near the reader may now
+			// mean something else, so it must not be treated as "same card re-applied" any more.
+			memset(lastValidcardId, 0, sizeof(lastValidcardId));
+		}
 		if (Rfid_Pn5180LpcdEnabled() && Rfid_GetLpcdShutdownStatus()) {
 			Rfid_EnableLpcd();
 			Rfid_SetLpcdShutdownStatus(false); // give feedback that execution is complete
@@ -171,10 +291,13 @@ void RfidPn5180_Task(void *parameter) {
 			// genuinely unresponsive instead of stalling the polling loop for half a second.
 			nfc14443.commandTimeout = 100;
 			nfc15693.commandTimeout = 100;
-			// show PN5180 reader version
-			// uint8_t firmwareVersion[2];
-			// nfc14443.readEEprom(FIRMWARE_VERSION, firmwareVersion, sizeof(firmwareVersion));
-			// Log_Printf(LOGLEVEL_DEBUG, "PN5180 firmware version=%d.%d", firmwareVersion[1], firmwareVersion[0]);
+			// Read the PN5180 firmware once during normal reader initialization and keep it in RAM
+			// for the management UI. This code only runs in the PN5180 task.
+			uint8_t firmwareVersion[2] = {0, 0};
+			if (nfc14443.readEEprom(FIRMWARE_VERSION, firmwareVersion, sizeof(firmwareVersion))) {
+				pn5180FirmwareVersion.store((static_cast<uint16_t>(firmwareVersion[1]) << 8) | firmwareVersion[0], std::memory_order_relaxed);
+				Log_Printf(LOGLEVEL_DEBUG, "PN5180 firmware version=%d.%d", firmwareVersion[1], firmwareVersion[0]);
+			}
 
 			// activate RF field
 			delay(4u);
@@ -186,16 +309,53 @@ void RfidPn5180_Task(void *parameter) {
 			// Log_Printf(LOGLEVEL_DEBUG, "%u", uxTaskGetStackHighWaterMark(NULL));
 		} else if (RFID_PN5180_NFC14443_STATE_READCARD == stateMachine) {
 
-			if (nfc14443.readCardSerial(uid) >= 4) {
+			if (Rfid_Pn5180ReadCardWupa(nfc14443, uid) >= 4) {
+				// Park the just-read card in HALT so the next poll's WUPA can wake and re-read it
+				// (see Rfid_Pn5180ReadCardWupa). mifareHalt() is valid from the ACTIVE state that
+				// activateTypeA leaves the card in.
+				nfc14443.mifareHalt();
+				if (silentHealActive) {
+					// The re-init sweep re-found the still-present card: end the heal silently. The
+					// same-card fast path below (lastCardId was left intact) suppresses re-queue/pause.
+					Log_Printf(LOGLEVEL_DEBUG, "PN5180 silent heal recovered ISO-14443 card after %u ms", millis() - silentHealStartMs);
+					silentHealActive = false;
+				}
 				cardReceived = true;
 				stateMachine = RFID_PN5180_NFC14443_STATE_ACTIVE;
 				lastTimeDetected14443 = millis();
 				cardAppliedCurrentRun = true;
+			} else if (silentHealActive) {
+				// A heal sweep is running. Conclude it only when the ISO-14443 read is the one being
+				// healed and it fails after a full re-init sweep -> the card is really gone. Otherwise
+				// this failed 14443 read is just a step in an ISO-15693 heal sweep: keep walking
+				// (bottom-of-loop state++), do not declare removal or re-enter the fast path.
+				if (silentHealGiveUpState == RFID_PN5180_NFC14443_STATE_READCARD) {
+					Log_Printf(LOGLEVEL_DEBUG, "PN5180 silent heal gave up after %u ms (ISO-14443 card not re-found)", millis() - silentHealStartMs);
+					silentHealActive = false;
+					lastTimeDetected14443 = 0;
+					cardAppliedCurrentRun = false;
+					for (uint8_t i = 0; i < cardIdSize; i++) {
+						lastCardId[i] = 0;
+					}
+				}
 			} else {
 				// Reset to dummy-value if no card is there
 				// Necessary to differentiate between "card is still applied" and "card is re-applied again after removal"
 				// lastTimeDetected14443 is used to prevent "new card detection with old card" with single events where no card was detected
 				if (!lastTimeDetected14443 || (millis() - lastTimeDetected14443 >= debounceMs)) {
+					if (lastTimeDetected14443) {
+						// A card was present and reads have failed for the whole debounce window: either
+						// the card was removed or the reader has wedged. Run ONE silent re-init sweep
+						// before declaring removal to tell them apart. Steer to the ISO-15693 RESET so
+						// the full cross-protocol sweep runs before the ISO-14443 read that concludes the
+						// heal; continue so RESET executes next. Removal stays suppressed until it ends.
+						silentHealActive = true;
+						silentHealStartMs = millis();
+						silentHealGiveUpState = RFID_PN5180_NFC14443_STATE_READCARD;
+						Log_Printf(LOGLEVEL_DEBUG, "PN5180 wedge/removal suspected (%u ms since last good ISO-14443 read): silent re-init", millis() - lastTimeDetected14443);
+						stateMachine = RFID_PN5180_NFC15693_STATE_RESET;
+						continue;
+					}
 					lastTimeDetected14443 = 0;
 					cardAppliedCurrentRun = false;
 					for (uint8_t i = 0; i < cardIdSize; i++) {
@@ -212,14 +372,10 @@ void RfidPn5180_Task(void *parameter) {
 		} else if (RFID_PN5180_NFC15693_STATE_SETUPRF == stateMachine) {
 			nfc15693.setupRF();
 		} else if (RFID_PN5180_NFC15693_STATE_DISABLEPRIVACYMODE == stateMachine) {
-			// check for ICODE-SLIX2 password protected tag
-			// put your privacy password here, e.g.:
-			// https://de.ifixit.com/Antworten/Ansehen/513422/nfc+Chips+f%C3%BCr+tonies+kaufen
-			//
-			// default factory password for ICODE-SLIX2 is {0x0F, 0x0F, 0x0F, 0x0F}
-			//
-			const uint8_t password[] = {0x0F, 0x0F, 0x0F, 0x0F};
-			ISO15693ErrorCode myrc = nfc15693.disablePrivacyMode(password);
+			// Check for an ICODE-SLIX2 password protected tag using the currently configured
+			// password. Take a snapshot so a password saved via the web UI is used immediately.
+			const SlixPrivacyPassword currentSlixPrivacyPassword = RfidPn5180_GetSlixPrivacyPassword();
+			ISO15693ErrorCode myrc = nfc15693.disablePrivacyMode(currentSlixPrivacyPassword.data());
 			if (ISO15693_EC_OK == myrc) {
 				if (showDisablePrivacyNotification) {
 					showDisablePrivacyNotification = false;
@@ -239,13 +395,41 @@ void RfidPn5180_Task(void *parameter) {
 			// try to read ISO15693 inventory
 			ISO15693ErrorCode rc = nfc15693.getInventory(uid);
 			if (rc == ISO15693_EC_OK) {
+				if (silentHealActive) {
+					Log_Printf(LOGLEVEL_DEBUG, "PN5180 silent heal recovered ISO-15693 card after %u ms", millis() - silentHealStartMs);
+					silentHealActive = false;
+				}
 				cardReceived = true;
 				stateMachine = RFID_PN5180_NFC15693_STATE_ACTIVE;
 				lastTimeDetected15693 = millis();
 				cardAppliedCurrentRun = true;
+			} else if (silentHealActive) {
+				// Heal sweep running (see ISO-14443 path). Conclude only when the ISO-15693 read is
+				// the one being healed and it failed after a full sweep -> card really gone. Otherwise
+				// this failed 15693 read is just a step in an ISO-14443 heal sweep: keep walking.
+				if (silentHealGiveUpState == RFID_PN5180_NFC15693_STATE_GETINVENTORY) {
+					Log_Printf(LOGLEVEL_DEBUG, "PN5180 silent heal gave up after %u ms (ISO-15693 card not re-found)", millis() - silentHealStartMs);
+					silentHealActive = false;
+					lastTimeDetected15693 = 0;
+					cardAppliedCurrentRun = false;
+					for (uint8_t i = 0; i < cardIdSize; i++) {
+						lastCardId[i] = 0;
+					}
+				}
 			} else {
 				// lastTimeDetected15693 is used to prevent "new card detection with old card" with single events where no card was detected
 				if (!lastTimeDetected15693 || (millis() - lastTimeDetected15693 >= debounceMs)) {
+					if (lastTimeDetected15693) {
+						// Real wedge or real removal (see ISO-14443 path): try ONE silent re-init sweep
+						// before declaring removal. Steer to the ISO-14443 RESET so the full cross-
+						// protocol sweep runs first and the ISO-15693 read concludes the heal; continue.
+						silentHealActive = true;
+						silentHealStartMs = millis();
+						silentHealGiveUpState = RFID_PN5180_NFC15693_STATE_GETINVENTORY;
+						Log_Printf(LOGLEVEL_DEBUG, "PN5180 wedge/removal suspected (%u ms since last good ISO-15693 read): silent re-init", millis() - lastTimeDetected15693);
+						stateMachine = RFID_PN5180_NFC14443_STATE_RESET;
+						continue;
+					}
 					lastTimeDetected15693 = 0;
 					cardAppliedCurrentRun = false;
 					for (uint8_t i = 0; i < cardIdSize; i++) {
@@ -258,7 +442,10 @@ void RfidPn5180_Task(void *parameter) {
 		}
 
 		if (gPlayProperties.pauseIfRfidRemoved) {
-			if (!cardAppliedCurrentRun && cardAppliedLastRun && !gPlayProperties.pausePlay && System_GetOperationMode() != OPMODE_BLUETOOTH_SINK) { // Card removed => pause
+			// Only pause if there's actually something to pause -- otherwise removing a card after the
+			// playlist has already finished naturally queues a PAUSEPLAY that AudioPlayer_Cyclic() then
+			// rejects with "no playmode change while idle", which is a confusing error for a normal action.
+			if (!cardAppliedCurrentRun && cardAppliedLastRun && !gPlayProperties.pausePlay && !gPlayProperties.playlistFinished && gPlayProperties.playMode != NO_PLAYLIST && System_GetOperationMode() != OPMODE_BLUETOOTH_SINK) { // Card removed => pause
 				AudioPlayer_SetTrackControl(PAUSEPLAY);
 				Log_Println(rfidTagRemoved, LOGLEVEL_NOTICE);
 			}
@@ -311,11 +498,7 @@ void RfidPn5180_Task(void *parameter) {
 			}
 
 			if (gPlayProperties.pauseIfRfidRemoved) {
-	#ifdef ACCEPT_SAME_RFID_AFTER_TRACK_END
 				if (!sameCardReapplied || gPlayProperties.trackFinished || gPlayProperties.playlistFinished) { // Don't allow to send card to queue if it's the same card again if track or playlist is unfnished
-	#else
-				if (!sameCardReapplied) { // Don't allow to send card to queue if it's the same card again...
-	#endif
 					xQueueSend(gRfidCardQueue, cardIdString.c_str(), 0);
 				} else {
 					// If pause-button was pressed while card was not applied, playback could be active. If so: don't pause when card is reapplied again as the desired functionality would be reversed in this case.

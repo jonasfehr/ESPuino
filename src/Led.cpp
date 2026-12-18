@@ -32,15 +32,31 @@ extern t_button gButtons[7]; // next + prev + pplay + rotEnc + button4 + button5
 extern uint8_t gShutdownButton;
 
 static std::atomic<uint32_t> Led_Indicators = 0u;
-static uint8_t Led_savedBrightness;
+// Brightness to restore once night mode / ambient light is switched off again. Deliberately two
+// variables: both modes can be active at the same time, and with a single shared slot the one entered
+// last overwrote the other's value -- leaving the brightness stuck at the inner mode's level after
+// both had been switched off again.
+static uint8_t Led_savedBrightnessNightmode;
+static uint8_t Led_savedBrightnessAmbient;
 
 // global led settings
 static LedSettings gLedSettings;
 
-// the strip buffer bound to FastLED via addLeds(); file-scope (rather than local to Led_Task)
+// the strip buffer bound to Led_Strip via begin(); file-scope (rather than local to Led_Task)
 // so Led_ShowOtaProgress() can draw into it directly while Led_Task is suspended during an
 // OTA upload (see System_PauseTasksDuringUpload())
 static CRGB *leds = nullptr;
+static LedDriver Led_Strip;
+static_assert(LedDriver::isSupported(CHIPSET), "CHIPSET: only WS2812-compatible LEDs are supported");
+
+	// The LEDs prefer the SPI host Arduino calls HSPI (DMA, no CPU load while sending). That host is
+	// only free while the SD card stays off it, i.e. in SD-MMC mode. With SPI-SD, SdCard.cpp's
+	// spiSD(HSPI) and the LEDs would drive the same peripheral concurrently, so RMT is used instead.
+	#ifdef SD_MMC_1BIT_MODE
+static constexpr bool Led_PreferSpi = true;
+	#else
+static constexpr bool Led_PreferSpi = false;
+	#endif
 
 TaskHandle_t Led_TaskHandle;
 static void Led_Task(void *parameter);
@@ -62,6 +78,13 @@ AnimationReturnType Animation_Idle(const bool startNewAnimation, CRGBSet &leds);
 AnimationReturnType Animation_Busy(const bool startNewAnimation, CRGBSet &leds);
 AnimationReturnType Animation_Pause(const bool startNewAnimation, CRGBSet &leds);
 AnimationReturnType Animation_Speech(const bool startNewAnimation, CRGBSet &leds);
+AnimationReturnType Animation_Download(const bool startNewAnimation, CRGBSet &leds);
+
+// Pushed by MediaHub via Led_SetDownloadProgress(); Led_Task only ever reads
+// these, it doesn't know MediaHub exists (same arrangement as the
+// LED_INDICATOR flags/gPlayProperties fields other animations key off).
+static bool Led_DownloadActive = false;
+static uint8_t Led_DownloadPercent = 0;
 #endif
 
 #ifdef NEOPIXEL_ENABLE
@@ -82,6 +105,12 @@ bool Led_LoadSettings(LedSettings &settings) {
 	uint8_t nvsNLedBrightness = gPrefsSettings.getUChar("nLedBrightness", 255);
 	if (nvsNLedBrightness != 255) {
 		settings.Led_NightBrightness = nvsNLedBrightness;
+		if (System_GetNightmode()) {
+			// Reloading the settings must not undo the dimming while night mode is still on -- the
+			// initial brightness was already written to Led_Brightness above. Same handling as for the
+			// ambient light below.
+			settings.Led_Brightness = nvsNLedBrightness;
+		}
 		Log_Printf(LOGLEVEL_INFO, restoredInitialBrightnessForNmFromNvs, nvsNLedBrightness);
 	} else {
 		gPrefsSettings.putUChar("nLedBrightness", settings.Led_NightBrightness);
@@ -102,52 +131,49 @@ bool Led_LoadSettings(LedSettings &settings) {
 	}
 
 	// Get the number of indicator LEDs from NVS
-	settings.numIndicatorLeds = gPrefsSettings.getUChar("numIndicator", NUM_INDICATOR_LEDS);
+	settings.numIndicatorLeds = gPrefsSettings.getUChar("numIndicator", 24); // NUM_INDICATOR_LEDS
 
 	// Get the number of control LEDs from NVS
-	settings.numControlLeds = gPrefsSettings.getUChar("numControl", NUM_CONTROL_LEDS);
+	settings.numControlLeds = gPrefsSettings.getUChar("numControl", 0); // NUM_CONTROL_LEDS
 
 	// Get the number of Led idle dots from NVS
-	settings.numIdleDots = gPrefsSettings.getUChar("numIdleDots", NUM_LEDS_IDLE_DOTS);
+	settings.numIdleDots = gPrefsSettings.getUChar("numIdleDots", 4); // NUM_LEDS_IDLE_DOTS
 	if (settings.numIdleDots == 0) {
 		// avoid division by zero
 		settings.numIdleDots = 4;
 	}
 
 	// Get offset LED pause from NVS
-	settings.offsetLedPause = gPrefsSettings.getBool("offsetPause", OFFSET_PAUSE_LEDS);
+	settings.offsetLedPause = gPrefsSettings.getBool("offsetPause", false); // OFFSET_PAUSE_LEDS
+
+	// Flash all LEDs when an RFID tag was accepted? Off by default.
+	settings.indicateRfidTag = gPrefsSettings.getBool("ledRfidFlash", false);
 
 	// get dimmableStates from NVS
-	settings.dimmableStates = gPrefsSettings.getUChar("dimStates", DIMMABLE_STATES);
+	settings.dimmableStates = gPrefsSettings.getUChar("dimStates", 50); // DIMMABLE_STATES
+	if (settings.dimmableStates == 0) {
+		// avoid division by zero (used as a divisor throughout Led.cpp's animations)
+		settings.dimmableStates = 50;
+	}
 
 	// get hue start/end from NVS
-	settings.progressHueStart = gPrefsSettings.getShort("hueStart", PROGRESS_HUE_START);
-	settings.progressHueEnd = gPrefsSettings.getShort("hueEnd", PROGRESS_HUE_END);
+	settings.progressHueStart = gPrefsSettings.getShort("hueStart", 85); // PROGRESS_HUE_START
+	settings.progressHueEnd = gPrefsSettings.getShort("hueEnd", -1); // PROGRESS_HUE_END
 	// get atmo light from NVS
-	settings.atmoHue = gPrefsSettings.getShort("hueAtmo", ATMO_HUE);
-	settings.atmoSaturation = gPrefsSettings.getShort("satAtmo", ATMO_SATURATION);
+	settings.atmoHue = gPrefsSettings.getShort("hueAtmo", 10); // ATMO_HUE
+	settings.atmoSaturation = gPrefsSettings.getShort("satAtmo", 180); // ATMO_SATURATION
 
 	// get reverse rotation from NVS
-	#ifdef NEOPIXEL_REVERSE_ROTATION
-	const bool defReverseRotation = true;
-	#else
-	const bool defReverseRotation = false;
-	#endif
-	settings.neopixelReverseRotation = gPrefsSettings.getBool("ledReverseRot", defReverseRotation);
+	settings.neopixelReverseRotation = gPrefsSettings.getBool("ledReverseRot", false); // NEOPIXEL_REVERSE_ROTATION
 
 	// get LED offset from NVS
-	#ifdef LED_OFFSET
-	const uint8_t defLedOffset = LED_OFFSET;
-	#else
-	const uint8_t defLedOffset = 0;
-	#endif
-	settings.ledOffset = gPrefsSettings.getUChar("ledOffset", defLedOffset);
+	settings.ledOffset = gPrefsSettings.getUChar("ledOffset", 0); // LED_OFFSET
 	if (settings.ledOffset >= settings.numIndicatorLeds) {
 		Log_Println("ledOffset must be between 0 and numIndicatorLeds-1", LOGLEVEL_ERROR);
 		return false;
 	}
 	// load control colors from NVS
-	settings.controlLedColors = CONTROL_LEDS_COLORS;
+	settings.controlLedColors = {}; // CONTROL_LEDS_COLORS
 	if ((settings.numControlLeds > 0) && gPrefsSettings.isKey("controlColors")) {
 		size_t keySize = gPrefsSettings.getBytesLength("controlColors");
 		if (keySize == (settings.numControlLeds * sizeof(uint32_t))) {
@@ -192,13 +218,26 @@ void Led_Exit(void) {
 		Led_TaskHandle = NULL;
 	}
 	// Turn off LEDs in order to avoid LEDs still glowing when ESP32 is in deepsleep
-	FastLED.clear(true);
+	Led_Strip.clear(true);
 #endif
 }
 
 void Led_Indicate(LedIndicatorType value) {
 #ifdef NEOPIXEL_ENABLE
 	LED_INDICATOR_SET(value);
+#endif
+}
+
+// Deliberately hooked to an *accepted* tag rather than to the reader detecting one: in
+// pauseIfRfidRemoved-mode a card resting on the antenna can be re-detected when a poll is lost to RF
+// noise, which would otherwise flash the ring at random. Such a re-detection never reaches the card
+// queue (RfidMfrc522.cpp keeps it as a silent play/pause), so hooking in here makes it invisible.
+void Led_IndicateRfidTagAccepted(void) {
+#ifdef NEOPIXEL_ENABLE
+	if (!gLedSettings.indicateRfidTag) {
+		return;
+	}
+	Led_Indicate(LedIndicatorType::Ok);
 #endif
 }
 
@@ -252,38 +291,20 @@ void Led_SetBrightness(uint8_t value) {
 #endif
 }
 
-void Led_SetNightmode(bool enabled) {
+// Only called by System_SetNightmode() on an actual state change, so saving the previous brightness
+// unconditionally is safe -- see Led.h.
+void Led_ApplyNightmode(bool enabled) {
 #ifdef NEOPIXEL_ENABLE
-	if (gLedSettings.Led_NightMode == enabled) {
-		// we don't need to do anything
-		return;
-	}
-
 	const char *msg = ledsBrightnessRestored;
-	uint8_t newValue = Led_savedBrightness;
+	uint8_t newValue = Led_savedBrightnessNightmode;
 	if (enabled) {
 		// we are switching to night mode
-		Led_savedBrightness = gLedSettings.Led_Brightness;
+		Led_savedBrightnessNightmode = gLedSettings.Led_Brightness;
 		msg = ledsDimmedToNightmode;
 		newValue = gLedSettings.Led_NightBrightness;
 	}
-	gLedSettings.Led_NightMode = enabled;
 	Led_SetBrightness(newValue);
 	Log_Println(msg, LOGLEVEL_INFO);
-#endif
-}
-
-bool Led_GetNightmode() {
-#ifdef NEOPIXEL_ENABLE
-	return gLedSettings.Led_NightMode;
-#else
-	return false;
-#endif
-}
-
-void Led_ToggleNightmode() {
-#ifdef NEOPIXEL_ENABLE
-	Led_SetNightmode(!gLedSettings.Led_NightMode);
 #endif
 }
 
@@ -296,14 +317,17 @@ void Led_SetAmbientLight(bool enabled) {
 
 	if (enabled) {
 		gLedSettings.Led_AmbientLight = true;
-		Led_savedBrightness = gLedSettings.Led_Brightness;
+		Led_savedBrightnessAmbient = gLedSettings.Led_Brightness;
 		Led_SetBrightness(gLedSettings.Led_AmbientBrightness);
 		gPrefsSettings.putBool("atmoActive", true);
 	} else {
 		gLedSettings.Led_AmbientLight = false;
-		Led_SetBrightness(Led_savedBrightness);
+		Led_SetBrightness(Led_savedBrightnessAmbient);
 		gPrefsSettings.putBool("atmoActive", false);
 	}
+	#ifdef MQTT_ENABLE
+	publishMqtt(topicAmbientLight, enabled ? "ON" : "OFF", false);
+	#endif
 #endif
 }
 
@@ -409,11 +433,11 @@ static void Led_Task(void *parameter) {
 	// Allocate memory for LED arrays
 	leds = new CRGB[numIndicatorLeds + numControlLeds];
 	indicator = new CRGBSet(leds, numIndicatorLeds);
-	// initialize FastLED
-	FastLED.addLeds<CHIPSET, LED_PIN, COLOR_ORDER>(leds, numIndicatorLeds + numControlLeds).setCorrection(TypicalSMD5050);
-	FastLED.setBrightness(gLedSettings.Led_Brightness);
-	FastLED.setDither(DISABLE_DITHER);
-	FastLED.setMaxRefreshRate(200); // limit LED refresh rate to 200Hz (less likely to cause flickering)
+	// initialize the LED output
+	Led_Strip.begin(LED_PIN, COLOR_ORDER, leds, numIndicatorLeds + numControlLeds, Led_PreferSpi);
+	Led_Strip.setCorrection(TypicalSMD5050);
+	Led_Strip.setBrightness(gLedSettings.Led_Brightness);
+	Led_Strip.setMaxRefreshRate(200); // limit LED refresh rate to 200Hz (less likely to cause flickering)
 
 	LedAnimationType activeAnimation = LedAnimationType::NoNewAnimation;
 	LedAnimationType nextAnimation = LedAnimationType::NoNewAnimation;
@@ -428,13 +452,9 @@ static void Led_Task(void *parameter) {
 			Led_LoadSettings(gLedSettings);
 			// number of indicator/control leds changed
 			if (((gLedSettings.numIndicatorLeds + gLedSettings.numControlLeds) != (numIndicatorLeds + numControlLeds)) || (gLedSettings.numControlLeds != numControlLeds)) {
-				// FastLED's SPI/RMT WS2812 driver lazily creates its internal strip object,
-				// sized for whatever pixel count was in effect on the very first show() call,
-				// and never resizes it afterwards. Calling addLeds() again with a different
-				// count here doesn't reset that internal state, so every following show()
-				// call hits a hard FASTLED_ASSERT (mLedStrip->numPixels() != pixels.size()).
+				// Led_Strip's buffers (and the DMA transfer size) are sized once in begin().
 				// Request a clean restart instead of trying to hot-reallocate the strip, and
-				// stop touching leds/indicator/FastLED until then (their sizes no longer
+				// stop touching leds/indicator/Led_Strip until then (their sizes no longer
 				// match gLedSettings).
 				Log_Println("Number of LEDs changed, restarting to apply..", LOGLEVEL_NOTICE);
 				System_Restart();
@@ -468,6 +488,8 @@ static void Led_Task(void *parameter) {
 		} else if (LED_INDICATOR_IS_SET(LedIndicatorType::VoltageWarning)) {
 			LED_INDICATOR_CLEAR(LedIndicatorType::VoltageWarning);
 			nextAnimation = LedAnimationType::VoltageWarning;
+		} else if (Led_DownloadActive) {
+			nextAnimation = LedAnimationType::Download;
 		} else if (LED_INDICATOR_IS_SET(LedIndicatorType::Voltage)) {
 			nextAnimation = LedAnimationType::BatteryMeasurement;
 		} else if (LED_INDICATOR_IS_SET(LedIndicatorType::VolumeChange)) {
@@ -483,13 +505,13 @@ static void Led_Task(void *parameter) {
 			nextAnimation = LedAnimationType::Idle;
 		} else if (gPlayProperties.pausePlay && !gPlayProperties.isWebstream) {
 			nextAnimation = LedAnimationType::Pause;
-		} else if ((gPlayProperties.playMode != BUSY) && (gPlayProperties.playMode != NO_PLAYLIST) && gPlayProperties.audioFileDuration > 0) { // progress for a file/stream with known size
+		} else if ((gPlayProperties.playMode != PLAYLIST_BUSY) && (gPlayProperties.playMode != NO_PLAYLIST) && gPlayProperties.audioFileDuration > 0) { // progress for a file/stream with known size
 			nextAnimation = LedAnimationType::Progress;
 		} else if (gPlayProperties.isWebstream) { // webstream animation (for streams with unknown size); pause animation is also handled by the webstream animation function
 			nextAnimation = LedAnimationType::Webstream;
 		} else if (gPlayProperties.playMode == NO_PLAYLIST) {
 			nextAnimation = LedAnimationType::Idle;
-		} else if (gPlayProperties.playMode == BUSY) {
+		} else if (gPlayProperties.playMode == PLAYLIST_BUSY) {
 			nextAnimation = LedAnimationType::Busy;
 		} else {
 			nextAnimation = LedAnimationType::NoNewAnimation; // should not happen
@@ -508,7 +530,7 @@ static void Led_Task(void *parameter) {
 
 		// apply brightness-changes
 		if (lastLedBrightness != gLedSettings.Led_Brightness) {
-			FastLED.setBrightness(gLedSettings.Led_Brightness);
+			Led_Strip.setBrightness(gLedSettings.Led_Brightness);
 			lastLedBrightness = gLedSettings.Led_Brightness;
 		}
 
@@ -575,13 +597,17 @@ static void Led_Task(void *parameter) {
 						ret = Animation_Progress(startNewAnimation, *indicator);
 						break;
 
+					case LedAnimationType::Download:
+						ret = Animation_Download(startNewAnimation, *indicator);
+						break;
+
 					case LedAnimationType::Webstream:
 						ret = Animation_Webstream(startNewAnimation, *indicator);
 						break;
 
 					default:
 						*indicator = CRGB::Black;
-						FastLED.show();
+						Led_Strip.show();
 						ret.animationActive = false;
 						ret.animationDelay = 50;
 						break;
@@ -590,7 +616,7 @@ static void Led_Task(void *parameter) {
 				animationActive = ret.animationActive;
 				animationTimer = ret.animationDelay;
 				if (ret.animationRefresh) {
-					FastLED.show();
+					Led_Strip.show();
 				}
 				// Mirror transient animations onto an (optional) NeoTrellis used as ring-replacement.
 				// Called on every animation-step (not only on a refresh) so the NeoTrellis also learns when a
@@ -609,7 +635,7 @@ static void Led_Task(void *parameter) {
 					leds[i].setHSV(gLedSettings.atmoHue, gLedSettings.atmoSaturation, 255);
 				}
 			}
-			FastLED.show();
+			Led_Strip.show();
 			activeAnimation = LedAnimationType::NoNewAnimation;
 			animationActive = false;
 			animationTimer = 0;
@@ -1046,12 +1072,28 @@ AnimationReturnType Animation_Progress(const bool startNewAnimation, CRGBSet &le
 	int32_t animationDelay = 0;
 	// static values
 	static double lastPos = 0.0f;
+	static bool lastPreviewActive = false;
+	static uint8_t lastPreviewTarget = 0;
 
-	if (gPlayProperties.currentRelPos != lastPos || startNewAnimation) {
+	// CMD_SEEK_PREVIEW rotary gesture (RotaryEncoder.cpp/AudioPlayer.cpp): while active, the ring shows
+	// a not-yet-committed target instead of the actual (unchanged) playback position -- read via these
+	// accessors rather than gPlayProperties.currentRelPos, which must not reflect the preview before commit.
+	const bool previewActive = AudioPlayer_IsSeekPreviewActive();
+	const uint8_t previewTarget = AudioPlayer_GetSeekPreviewTargetPercent();
+
+	if (gPlayProperties.currentRelPos != lastPos || previewActive != lastPreviewActive || (previewActive && (previewTarget != lastPreviewTarget)) || startNewAnimation) {
 		lastPos = gPlayProperties.currentRelPos;
+		lastPreviewActive = previewActive;
+		lastPreviewTarget = previewTarget;
 		leds = CRGB::Black;
 		if (gLedSettings.numIndicatorLeds == 1) {
-			leds[0].setHue((uint8_t) (85 - ((double) 90 / 100) * gPlayProperties.currentRelPos));
+			if (previewActive) {
+				// A single LED can't show ring-position and cursor separately -- solid blue is an
+				// unambiguous "preview active" signal, at the cost of not showing the target itself.
+				leds[0] = CRGB::Blue;
+			} else {
+				leds[0].setHue((uint8_t) (85 - ((double) 90 / 100) * gPlayProperties.currentRelPos));
+			}
 		} else {
 			const uint32_t ledValue = std::clamp<uint32_t>(map(gPlayProperties.currentRelPos, 0, 98, 0, leds.size() * gLedSettings.dimmableStates), 0, leds.size() * gLedSettings.dimmableStates);
 			const uint8_t fullLeds = ledValue / gLedSettings.dimmableStates;
@@ -1059,6 +1101,8 @@ AnimationReturnType Animation_Progress(const bool startNewAnimation, CRGBSet &le
 			for (uint8_t led = 0; led < fullLeds; led++) {
 				if (System_AreControlsLocked()) {
 					leds[Led_Address(led)] = CRGB::Red;
+				} else if (previewActive) {
+					leds[Led_Address(led)] = CRGB::Yellow;
 				} else if (!gPlayProperties.pausePlay) { // Hue-rainbow
 					leds[Led_Address(led)].setHue((uint8_t) (((float) gLedSettings.progressHueEnd - (float) gLedSettings.progressHueStart) / (leds.size() - 1) * led + gLedSettings.progressHueStart));
 				}
@@ -1066,10 +1110,52 @@ AnimationReturnType Animation_Progress(const bool startNewAnimation, CRGBSet &le
 			if (lastLed > 0) {
 				if (System_AreControlsLocked()) {
 					leds[Led_Address(fullLeds)] = CRGB::Red;
+				} else if (previewActive) {
+					leds[Led_Address(fullLeds)] = CRGB::Yellow;
 				} else {
 					leds[Led_Address(fullLeds)].setHue((uint8_t) (((float) gLedSettings.progressHueEnd - (float) gLedSettings.progressHueStart) / (leds.size() - 1) * fullLeds + gLedSettings.progressHueStart));
 				}
 				leds[Led_Address(fullLeds)] = Led_DimColor(leds[Led_Address(fullLeds)], lastLed);
+			}
+			if (previewActive) {
+				// Cursor is drawn last so it overrides whatever the ring fill just put at that position.
+				const uint32_t cursorValue = std::clamp<uint32_t>(map(previewTarget, 0, 100, 0, leds.size() * gLedSettings.dimmableStates), 0, leds.size() * gLedSettings.dimmableStates);
+				const uint8_t cursorLed = std::min<uint8_t>(cursorValue / gLedSettings.dimmableStates, leds.size() - 1);
+				const uint8_t cursorSub = cursorValue % gLedSettings.dimmableStates;
+				leds[Led_Address(cursorLed)] = (cursorSub > 0) ? Led_DimColor(CRGB::Blue, cursorSub) : CRGB::Blue;
+			}
+		}
+		animationDelay = 10;
+	}
+	return AnimationReturnType(false, animationDelay, true);
+}
+
+// --------------------------------
+// MediaHub Download Progress Animation
+// --------------------------------
+// Own, non-suspending animation (concept §12): unlike Led_ShowOtaProgress(),
+// this goes through the normal Led_Task priority ladder instead of
+// suspending it, so e.g. an error/voltage-warning can still interrupt it.
+// Fill level comes from Led_SetDownloadProgress(), driven by MediaHub.
+AnimationReturnType Animation_Download(const bool startNewAnimation, CRGBSet &leds) {
+	int32_t animationDelay = 0;
+	static uint16_t lastPercent = 0xFFFF; // force first draw
+
+	if (Led_DownloadPercent != lastPercent || startNewAnimation) {
+		lastPercent = Led_DownloadPercent;
+		leds = CRGB::Black;
+		if (gLedSettings.numIndicatorLeds == 1) {
+			leds[0] = CRGB::DeepSkyBlue;
+			leds[0].nscale8((uint8_t) map(Led_DownloadPercent, 0, 100, 40, 255));
+		} else {
+			const uint32_t ledValue = std::clamp<uint32_t>(map(Led_DownloadPercent, 0, 100, 0, leds.size() * gLedSettings.dimmableStates), 0, leds.size() * gLedSettings.dimmableStates);
+			const uint8_t fullLeds = ledValue / gLedSettings.dimmableStates;
+			const uint8_t lastLed = ledValue % gLedSettings.dimmableStates;
+			for (uint8_t led = 0; led < fullLeds; led++) {
+				leds[Led_Address(led)] = CRGB::DeepSkyBlue;
+			}
+			if (lastLed > 0 && fullLeds < leds.size()) {
+				leds[Led_Address(fullLeds)] = Led_DimColor(CRGB::DeepSkyBlue, lastLed);
 			}
 		}
 		animationDelay = 10;
@@ -1091,7 +1177,7 @@ AnimationReturnType Animation_Volume(const bool startNewAnimation, CRGBSet &leds
 	static uint16_t cyclesWaited = 0;
 
 	// wait for further volume changes within next 20ms for 50 cycles = 1s
-	const uint32_t ledValue = std::clamp<uint32_t>(map(AudioPlayer_GetCurrentVolume(), 0, AudioPlayer_GetMaxVolume(), 0, leds.size() * gLedSettings.dimmableStates), 0, leds.size() * gLedSettings.dimmableStates);
+	const uint32_t ledValue = std::clamp<uint32_t>(map(AudioPlayer_GetCurrentVolume(), AudioPlayer_GetMinVolume(), AudioPlayer_GetMaxVolume(), 0, leds.size() * gLedSettings.dimmableStates), 0, leds.size() * gLedSettings.dimmableStates);
 	const uint8_t fullLeds = ledValue / gLedSettings.dimmableStates;
 	const uint8_t lastLed = ledValue % gLedSettings.dimmableStates;
 
@@ -1320,7 +1406,7 @@ void Led_TaskPause(void) {
 #ifdef NEOPIXEL_ENABLE
 	if (Led_TaskHandle != NULL) {
 		vTaskSuspend(Led_TaskHandle);
-		FastLED.clear(true);
+		Led_Strip.clear(true);
 	}
 #endif
 }
@@ -1330,6 +1416,15 @@ void Led_TaskResume(void) {
 	if (Led_TaskHandle != NULL) {
 		vTaskResume(Led_TaskHandle);
 	}
+#endif
+}
+
+// Feeds the Download animation's priority check and fill level (concept §12);
+// pure state, picked up by Led_Task on its next iteration.
+void Led_SetDownloadProgress(bool active, uint8_t percent) {
+#ifdef NEOPIXEL_ENABLE
+	Led_DownloadActive = active;
+	Led_DownloadPercent = percent;
 #endif
 }
 
@@ -1355,13 +1450,13 @@ void Led_ShowOtaProgress(uint8_t percent) {
 			blinkOn = !blinkOn;
 		}
 		leds[0] = blinkOn ? CRGB::Blue : CRGB::Black;
-		FastLED.show();
+		Led_Strip.show();
 		return;
 	}
 	const uint8_t litCount = (uint8_t) (((uint16_t) percent * gLedSettings.numIndicatorLeds) / 100);
 	for (uint8_t i = 0; i < gLedSettings.numIndicatorLeds; i++) {
 		leds[i] = (i < litCount) ? CRGB::Blue : CRGB::Black;
 	}
-	FastLED.show();
+	Led_Strip.show();
 #endif
 }

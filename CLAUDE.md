@@ -50,8 +50,11 @@ syntax/#ifdef/declaration errors and warnings, but does **not** replace a real `
   namespace `rfidTags` (`gPrefsRfid`). Existing schemes: `9000000000XX` (classic virtual cards),
   `90010000XXYY` (button-matrix/NeoTrellis, x/y = 1-based coordinates).
 
-## Session environment caveat (Claude Code remote)
+## Session environment notes (Claude Code remote)
 
-In restricted remote sessions, GitHub downloads outside this repository are blocked — `pio run`
-fails when fetching the platform/toolchain/libraries. Use `./test/host/check.sh` for verification
-and leave the real build to the user (mention this explicitly in results).
+Real builds work in remote sessions, but PlatformIO's own Python environments ignore
+`REQUESTS_CA_BUNDLE`; append the proxy CA (`/root/.ccr/ca-bundle.crt`) to the `certifi/cacert.pem`
+files under `~/.platformio` and `~/.local` once, then `pio run -e complete` (first run ~8 min for
+toolchain download). Feature builds: `PLATFORMIO_BUILD_FLAGS="-DNEOTRELLIS_ENABLE" pio run -e complete`.
+Still run `./test/host/check.sh` - it covers all flag combinations and negative tests in seconds.
+Upstream (`biologist79/ESPuino`) is readable as remote `upstream` for merges.

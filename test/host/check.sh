@@ -52,6 +52,18 @@ echo "== -DHAL=6 -DNEOTRELLIS_ENABLE (idle-pattern: breathing, no ring-fallback)
 g++ -std=c++17 -fsyntax-only -Wall -Wextra -Werror -Ilib/Adafruit_seesaw/src -I"$STUBS" -I"$TMPSRC/src" \
 	-DHAL=6 -DNEOTRELLIS_ENABLE "$TMPSRC/src/Trellis.cpp"
 
+# NeoTrellis without NEOPIXEL_ENABLE must stop with a clear message (it needs the LED-driver)
+NOPIX=$(mktemp -d)
+trap 'rm -rf "$TMPSRC" "$NOPIX"' EXIT
+cp -R src "$NOPIX/src"
+sed -i.bak 's|^\([[:space:]]*\)#define NEOPIXEL_ENABLE|\1//#define NEOPIXEL_ENABLE|' "$NOPIX/src/settings.h"
+echo "== (must fail: requires NEOPIXEL_ENABLE) src/Trellis.cpp -DHAL=6 -DNEOTRELLIS_ENABLE"
+out=$(g++ -std=c++17 -fsyntax-only -Ilib/Adafruit_seesaw/src -I"$STUBS" -I"$NOPIX/src" -DHAL=6 -DNEOTRELLIS_ENABLE "$NOPIX/src/Trellis.cpp" 2>&1 || true)
+if ! grep -q "requires NEOPIXEL_ENABLE" <<< "$out"; then
+	echo "ERROR: expected #error \"requires NEOPIXEL_ENABLE\" did not trigger" >&2
+	exit 1
+fi
+
 # Invalid combinations must be rejected at compile-time
 expect_error "mutually exclusive" src/Port.cpp -DHAL=6 -DBUTTON_MATRIX_ENABLE -DBM_INTERRUPT_PIN=5
 expect_error "mutually exclusive" src/Trellis.cpp -DHAL=6 -DNEOTRELLIS_ENABLE -DBUTTON_MATRIX_ENABLE
