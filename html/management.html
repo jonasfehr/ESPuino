@@ -5639,24 +5639,28 @@
 		// Renders the button-matrix picker (only shown if the firmware was compiled with BUTTON_MATRIX_ENABLE).
 		// Clicking a cell fills the RFID-id input with the virtual RFID-card-id of that coordinate (90010000XXYY).
 		function buildButtonMatrixPicker(sizeX, sizeY) {
+			// Regular grid of equally sized, square cells (button widths must not follow their labels)
 			const grid = document.getElementById('buttonMatrixGrid');
 			grid.innerHTML = '';
+			grid.style.display = 'grid';
+			grid.style.gridTemplateColumns = 'repeat(' + sizeX + ', 3.25rem)';
+			grid.style.gap = '0.375rem';
+			grid.style.marginTop = '0.375rem';
 			for (let y = 1; y <= sizeY; y++) {
-				const row = document.createElement('div');
-				row.className = 'mb-1';
 				for (let x = 1; x <= sizeX; x++) {
 					const rfidId = '90010000' + String(x).padStart(2, '0') + String(y).padStart(2, '0');
 					const btn = document.createElement('button');
 					btn.type = 'button';
-					btn.className = 'btn btn-outline-primary btn-sm me-1';
-					btn.textContent = '(' + x + ',' + y + ')';
+					btn.className = 'btn btn-outline-primary btn-sm p-0';
+					btn.style.width = '100%';
+					btn.style.aspectRatio = '1 / 1';
+					btn.textContent = x + ',' + y;
 					btn.title = rfidId;
 					btn.onclick = function () {
 						document.getElementById('rfidIdMusic').value = rfidId;
 					};
-					row.appendChild(btn);
+					grid.appendChild(btn);
 				}
-				grid.appendChild(row);
 			}
 			document.getElementById('buttonMatrixPicker').style.display = null;
 		}
