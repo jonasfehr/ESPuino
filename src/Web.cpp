@@ -1359,6 +1359,10 @@ static void settingsToJSON(JsonObject obj, const String section) {
 		ledObj["initBrightness"].set(gPrefsSettings.getUChar("iLedBrightness", 0));
 		ledObj["nightBrightness"].set(gPrefsSettings.getUChar("nLedBrightness", 0));
 		ledObj["atmoBrightness"].set(gPrefsSettings.getUChar("aLedBrightness", 0));
+	#ifdef NEOTRELLIS_ENABLE
+		// The NeoTrellis reuses these three sliders; the UI then shows what they do on the pad
+		ledObj["neoTrellis"].set(true);
+	#endif
 		ledObj["numIndicator"].set(gPrefsSettings.getUChar("numIndicator", 24)); // NUM_INDICATOR_LEDS
 		uint8_t numControlLeds = gPrefsSettings.getUChar("numControl", 0); // NUM_CONTROL_LEDS
 		ledObj["numControl"].set(numControlLeds);

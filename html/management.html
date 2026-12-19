@@ -2118,6 +2118,7 @@
 											<i class="fas fa-sun fa-2x icon-pos"></i>
 										</div>
 									</div>
+									<div class="trellis-hint d-none small text-muted mt-1" data-i18n="general.neopixel.trellisRestart"></div>
 								</div>
 							</div>
 							<div class="row mb-2 align-items-center">
@@ -2142,6 +2143,7 @@
 											<i class="fas fa-sun fa-2x icon-pos"></i>
 										</div>
 									</div>
+									<div class="trellis-hint d-none small text-muted mt-1" data-i18n="general.neopixel.trellisNightmode"></div>
 								</div>
 							</div>
 							<div class="row mb-2 align-items-center">
@@ -2166,6 +2168,7 @@
 											<i class="fas fa-sun fa-2x icon-pos"></i>
 										</div>
 									</div>
+									<div class="trellis-hint d-none small text-muted mt-1" data-i18n="general.neopixel.trellisAtmomode"></div>
 								</div>
 							</div>
 							</div>
@@ -4705,6 +4708,8 @@
 			if (ledSettings) {
 				setSettingsSectionActive(document.getElementById('neopixelConfig'), true);
 				$('#initBrightness').bootstrapSlider('setValue', ledSettings.initBrightness);
+				// NeoTrellis reuses the ring-sliders: show what they do on the pad (only if one is built in)
+				document.querySelectorAll('.trellis-hint').forEach(el => el.classList.toggle('d-none', !ledSettings.neoTrellis));
 				$('#nightBrightness').bootstrapSlider('setValue', ledSettings.nightBrightness);
 				$('#atmoBrightness').bootstrapSlider('setValue', ledSettings.atmoBrightness);
 				document.getElementById('led_numIndicator').value = ledSettings.numIndicator;
@@ -5655,6 +5660,7 @@
 			}
 			document.getElementById('buttonMatrixPicker').style.display = null;
 		}
+
 
 		async function rfidAssign(clickedId) {
 			lastIdclicked = clickedId;

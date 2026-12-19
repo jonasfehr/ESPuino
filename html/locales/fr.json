@@ -614,7 +614,10 @@
 			"atmomode": "Pour le mode ambiance",
 			"restartExp": "Luminosité des LED juste après la mise sous tension.",
 			"nightmodeExp": "Luminosité réduite des LED en mode nuit.",
-			"atmomodeExp": "Luminosité des LED en mode lumière d'ambiance (Atmolight)."
+			"atmomodeExp": "Luminosité des LED en mode lumière d'ambiance (Atmolight).",
+			"trellisRestart": "NeoTrellis : luminosité des boutons attribués au repos (aucune lecture).",
+			"trellisNightmode": "NeoTrellis : atténue tout le pavé en mode nuit.",
+			"trellisAtmomode": "NeoTrellis : luminosité des autres boutons attribués pendant la lecture ou en pause."
 		},
 		"sleep": {
 			"title": "Veille profonde",

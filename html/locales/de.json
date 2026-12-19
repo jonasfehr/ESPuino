@@ -614,7 +614,10 @@
 			"atmomode": "Im Atmolight-Modus",
 			"restartExp": "LED-Helligkeit direkt nach dem Einschalten.",
 			"nightmodeExp": "Reduzierte LED-Helligkeit im Nachtmodus.",
-			"atmomodeExp": "LED-Helligkeit im Ambient-Light-Modus (Atmolight)."
+			"atmomodeExp": "LED-Helligkeit im Ambient-Light-Modus (Atmolight).",
+			"trellisRestart": "NeoTrellis: Helligkeit der belegten Tasten im Ruhezustand (nichts spielt).",
+			"trellisNightmode": "NeoTrellis: dimmt im Nachtmodus das ganze Pad.",
+			"trellisAtmomode": "NeoTrellis: Helligkeit der übrigen belegten Tasten beim Abspielen und in Pause."
 		},
 		"sleep": {
 			"title": "Deep Sleep",

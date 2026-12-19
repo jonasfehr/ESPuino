@@ -614,7 +614,10 @@
 			"atmomode": "For Atmolight-mode",
 			"restartExp": "LED brightness right after power-up.",
 			"nightmodeExp": "Reduced LED brightness in night mode.",
-			"atmomodeExp": "LED brightness in ambient light mode (Atmolight)."
+			"atmomodeExp": "LED brightness in ambient light mode (Atmolight).",
+			"trellisRestart": "NeoTrellis: brightness of assigned buttons while idle (nothing playing).",
+			"trellisNightmode": "NeoTrellis: dims the whole pad while night mode is on.",
+			"trellisAtmomode": "NeoTrellis: brightness of the other assigned buttons while playing or paused."
 		},
 		"sleep": {
 			"title": "Deep Sleep",

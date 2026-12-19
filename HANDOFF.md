@@ -50,6 +50,10 @@ hardware backends:
   - new rotary **seek preview** is drawn inside `Animation_Progress`; it is mirrored even while a
     pad button plays (`AudioPlayer_IsSeekPreviewActive()`), otherwise seeking would be blind.
   - hook in `Led_Task` still sits after the (renamed) `Led_Strip.show()`.
+  - pad brightness levels are runtime-configurable via the ring's three web sliders (NVS
+    `iLedBrightness` idle, `aLedBrightness` other buttons while playing/paused, `nLedBrightness`
+    night-mode dim of the whole pad, read every 5 s in `Trellis_RefreshAssignedMask()`); the web UI
+    shows hints below the sliders only if the settings JSON reports `led.neoTrellis`
 
 ## Key files
 

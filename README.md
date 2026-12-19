@@ -509,17 +509,30 @@ content can be recognized by color; only the brightness changes:
 
 - **Idle**: assigned buttons stand still and single random ones briefly dip in brightness
   ("winking"), unassigned ones only glow faintly (`neoTrellisDipDurationMs`,
-  `neoTrellisDipMinIntervalMs`/`neoTrellisDipMaxIntervalMs`, `neoTrellisDipFloor`,
+  `neoTrellisDipMinIntervalMs`/`neoTrellisDipMaxIntervalMs`, `neoTrellisDipFloorPercent`,
   `neoTrellisIdleUnassignedDim`). Because only one pixel changes at a time - and nothing at all
   between two dips - this needs roughly a tenth of the I2C traffic of a synchronous breathing.
   Comment out `NEOTRELLIS_IDLE_DIP` to get the breathing instead (`neoTrellisIdleBreathMs`).
 - **Playing**: the active button pulses gently (`neoTrellisPulseMs`), the other assigned buttons
-  stay dimly visible (`neoTrellisPlayOthersDim`).
+  stay dimly visible.
 - **Paused**: the active button stops pulsing and stays static, clearly brighter than the rest
   (`neoTrellisPauseActiveBright`).
 - **Press feedback**: an assigned button lights up in its own color at full brightness right away
   (bridging the delay until playback starts); a button without an assignment blinks red twice (its
   id still gets pushed to the web interface's assignment form).
+
+Since the NeoTrellis replaces the ring, the three ring brightness sliders in the web interface
+("Neopixel (brightness)") are reused for the pad - with a NeoTrellis built in, the web interface
+shows a hint below each of them:
+
+| Slider | on the pad |
+|---|---|
+| after power-on | idle brightness of the assigned buttons (the dips scale along) |
+| night mode | dims the whole pad while night mode is on (scenes and ring animations) |
+| atmolight mode | the other assigned buttons while playing or paused |
+
+Changes apply within ~5 s without a reboot. The factory values are tuned for a ring (after power-on
+= 16), which is very dim for the pad; around 128 / 64 / 51 gives a balanced look.
 
 ##### NeoTrellis as Neopixel-ring replacement
 

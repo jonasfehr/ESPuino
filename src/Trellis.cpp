@@ -39,6 +39,16 @@ constexpr uint8_t Trellis_HueStep = 256 / NEO_TRELLIS_NUM_KEYS;
 // Cached "this key has an RFID-assignment"-bitmask; refreshed cyclically so assignments made in the
 // webinterface become visible without a reboot
 static uint16_t Trellis_AssignedMask = 0;
+
+// The NeoTrellis replaces the Neopixel-ring, so the ring's three brightness-sliders in the
+// webinterface ("Neopixel (Helligkeit)") are reused for the pad and read cyclically from NVS, so a
+// change applies within a few seconds without a reboot:
+//   "after power-on"  (iLedBrightness) => idle-brightness of assigned buttons
+//   "atmolight-mode"  (aLedBrightness) => the other assigned buttons while playing / paused
+//   "night-mode"      (nLedBrightness) => dims the whole pad while night-mode is on
+static uint8_t Trellis_IdleBright = 128;
+static uint8_t Trellis_OthersBright = 51;
+static uint8_t Trellis_NightBright = 64;
 static uint32_t Trellis_AssignedRefreshTimestamp = 0;
 constexpr uint32_t Trellis_AssignedRefreshInterval = 5000; // ms
 
@@ -157,6 +167,11 @@ static void Trellis_RefreshAssignedMask(void) {
 		}
 	}
 	Trellis_AssignedMask = mask;
+
+	// Same NVS-keys as Led_LoadSettings(); it also writes them with defaults on boot
+	Trellis_IdleBright = gPrefsSettings.getUChar("iLedBrightness", Trellis_IdleBright);
+	Trellis_OthersBright = gPrefsSettings.getUChar("aLedBrightness", Trellis_OthersBright);
+	Trellis_NightBright = gPrefsSettings.getUChar("nLedBrightness", Trellis_NightBright);
 }
 
 // Called by Trellis_Device.read() for every key-event
@@ -422,24 +437,25 @@ static void Trellis_UpdateIdleDip(const uint32_t _now) {
 // Brightness of an assigned button in idle: steady, except while it is dipping
 static uint8_t Trellis_IdleValue(const uint8_t _key, const uint32_t _now) {
 	if (_key != Trellis_DipKey) {
-		return neoTrellisIdleBaseBright;
+		return Trellis_IdleBright;
 	}
 
 	uint32_t const elapsed = _now - Trellis_DipStartTimestamp;
 	if (elapsed >= neoTrellisDipDurationMs) {
-		return neoTrellisIdleBaseBright;
+		return Trellis_IdleBright;
 	}
 
-	// Down to neoTrellisDipFloor and back up again
+	// Down to neoTrellisDipFloorPercent of the idle-brightness and back up again
 	uint32_t const half = neoTrellisDipDurationMs / 2;
 	uint32_t const ratio = (elapsed < half) ? (elapsed * 255u / half) : (255u - ((elapsed - half) * 255u / half));
-	return (uint8_t) (neoTrellisIdleBaseBright - (((uint32_t) (neoTrellisIdleBaseBright - neoTrellisDipFloor) * ratio) / 255u));
+	uint8_t const floor = (uint8_t) (((uint32_t) Trellis_IdleBright * neoTrellisDipFloorPercent) / 100u);
+	return (uint8_t) (Trellis_IdleBright - (((uint32_t) (Trellis_IdleBright - floor) * ratio) / 255u));
 }
 	#else
 // Alternative idle-pattern: all assigned buttons breathe in sync
 static uint8_t Trellis_IdleValue(const uint8_t _key, const uint32_t _now) {
 	(void) _key;
-	return Trellis_Wave(_now, neoTrellisIdleBreathMs, 40, 255);
+	return Trellis_Wave(_now, neoTrellisIdleBreathMs, (uint8_t) (((uint32_t) Trellis_IdleBright * neoTrellisDipFloorPercent) / 100u), Trellis_IdleBright);
 }
 	#endif
 
@@ -458,7 +474,7 @@ static void Trellis_DrawScene(CRGB *_frame, const uint32_t _now, const int16_t _
 			// Playing: pulse gently. Paused: static, but clearly brighter than the other keys.
 			value = paused ? neoTrellisPauseActiveBright : Trellis_Wave(_now, neoTrellisPulseMs, neoTrellisPulseFloor, 255);
 		} else {
-			value = assigned ? neoTrellisPlayOthersDim : 0;
+			value = assigned ? Trellis_OthersBright : 0;
 		}
 
 		_frame[key] = (value > 0) ? Trellis_KeyColor(key, value) : CRGB(0, 0, 0);
@@ -531,6 +547,14 @@ void Trellis_Cyclic(void) {
 		if (Trellis_BlinkKey >= 0) {
 			bool const blinkOn = (((currentTimestamp - Trellis_BlinkStartTimestamp) / Trellis_BlinkInterval) % 2) == 0;
 			frame[Trellis_BlinkKey] = blinkOn ? CRGB(255, 0, 0) : CRGB(0, 0, 0);
+		}
+	}
+
+	// Night-mode dims the whole pad (scene and ring-overlay alike) with the night-mode-slider, just
+	// like it dims the Neopixel-ring
+	if (System_GetNightmode()) {
+		for (uint8_t key = 0; key < NEO_TRELLIS_NUM_KEYS; key++) {
+			frame[key].nscale8(Trellis_NightBright);
 		}
 	}
 
